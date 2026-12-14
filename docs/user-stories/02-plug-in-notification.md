@@ -16,3 +16,4 @@ As a user with the app running, I want a notification when I plug in my tablet, 
 
 - Plug-in is detected with udev. The message is a standard desktop notification, the kind
   `notify-send` and libnotify show.
+- A click next to the button does the same as the button. Tried with the installed package on 2026-12-15.

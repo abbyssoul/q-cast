@@ -126,9 +126,10 @@ Stories [03](user-stories/03-pair-tablet.md), [08](user-stories/08-install-packa
       tablet passed through): USB permission after plugging in, and casting with the link up for 4 minutes
       or more. On 26.10 also pairing right after installing, with the tablet already plugged in
 - [x] Automated tests on GitHub, including the package on each release (`.github/workflows/test.yml`)
-- [ ] Packages under Releases on GitHub (`.github/workflows/release.yml`). The steps for amd64 pass
-      locally; nothing has been released yet
-- [ ] The first PPA upload
+- [x] Packages under Releases on GitHub (`.github/workflows/release.yml`). 0.1.0 had a notification whose
+      button did nothing once installed. Fixed in 0.1.1
+- [x] The first PPA upload: 0.1.1. Installed from the PPA on each release, and updated from 0.1.0 on 26.04
+      (2026-12-15, in containers on amd64)
 
 Packaging comes this early because it replaces the manual setup step, which nobody else
 should have to do.
