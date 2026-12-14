@@ -28,6 +28,7 @@ type Bus struct {
 
 	mu      sync.Mutex
 	current uint32            // notification on screen, 0 if none
+	action  string            // what a click on it does
 	actions map[string]func() // what the buttons do
 }
 
@@ -99,16 +100,19 @@ func (b *Bus) handle(s *dbus.Signal) {
 	if len(s.Body) < 2 {
 		return
 	}
+	clicked := s.Name == notifyName+".ActionInvoked"
+	if !clicked && s.Name != notifyName+".NotificationClosed" {
+		return // such as ActivationToken, which comes before a click
+	}
 	id, _ := s.Body[0].(uint32)
 	b.mu.Lock()
 	ours := id != 0 && id == b.current
 	if ours {
 		b.current = 0
 	}
-	button, _ := s.Body[1].(string)
-	f := b.actions[button]
+	f := b.actions[b.action]
 	b.mu.Unlock()
-	if ours && s.Name == notifyName+".ActionInvoked" && f != nil {
+	if ours && clicked && f != nil {
 		f()
 	}
 }
@@ -128,11 +132,15 @@ func (b *Bus) Refused() {
 }
 
 // Tell shows a plain message.
-func (b *Bus) Tell(title, text string) { b.notify(title, text) }
+func (b *Bus) Tell(title, text string) { b.notify(title, text, "", "") }
 
-func (b *Bus) notify(title, text string, actions ...string) {
-	if actions == nil {
-		actions = []string{}
+// notify shows a message with one button, or none if action is empty. A click next
+// to the button does the same as the button.
+func (b *Bus) notify(title, text, action, label string) {
+	// Without a "default" action GNOME would start the app again.
+	actions := []string{"default", label}
+	if action != "" {
+		actions = append(actions, action, label)
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -147,7 +155,7 @@ func (b *Bus) notify(title, text string, actions ...string) {
 		slog.Warn("showing a notification", "error", err)
 		return
 	}
-	b.current = id
+	b.current, b.action = id, action
 }
 
 // Removed takes the notification away: its button has nothing to act on.

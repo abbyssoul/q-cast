@@ -39,6 +39,8 @@ Passing tests aren't enough. The fake tablet once failed politely where the real
 30-second freeze. When the real tablet surprises us, **first make the fake behave the same way**, see the
 test fail, then fix the code.
 
+- Test notifications and the menu with the **installed package** too. GNOME treats an app with an app entry
+  differently: it sends `ActivationToken` before a click, which once made the buttons do nothing.
 - Quit q-cast before using `.venv/bin/quaderno` or `quadcast.py`, and the other way round. They log each
   other out, which looks like random 401 errors. Check what is running first, and leave the user's own
   programs alone.

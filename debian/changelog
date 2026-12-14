@@ -1,3 +1,10 @@
+q-cast (0.1.1) UNRELEASED; urgency=medium
+
+  * Clicking the notification works when q-cast is installed from its package.
+    A click next to the button now does the same as the button.
+
+ -- Ivan Ryabov <abbyssoul@gmail.com>  Tue, 15 Dec 2026 00:58:00 +1100
+
 q-cast (0.1.0) UNRELEASED; urgency=medium
 
   * First release: tablet status, pairing and casting over USB.

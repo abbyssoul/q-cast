@@ -3,7 +3,8 @@
 1. Put the new version and what changed at the top of `debian/changelog`.
 2. Commit and push, and wait for the tests on GitHub.
 3. Tag a pre-release, such as `v0.1.0-rc.1`. Install it from
-   [Releases](https://github.com/abbyssoul/q-cast/releases) and cast from the tablet.
+   [Releases](https://github.com/abbyssoul/q-cast/releases), replug the tablet, click the notification's
+   button, and cast.
 4. Tag the release, such as `v0.1.0`, on the same commit.
 5. Upload the same commit to the PPA.
 
