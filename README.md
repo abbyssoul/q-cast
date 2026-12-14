@@ -16,7 +16,7 @@ the pairing described under [Full access](#full-access-sarragaquaderno).
 
 Quit q-cast before using the Python tools below: the tablet accepts one login at a time.
 
-Tests: `go test -race ./...`
+Tests: `go test -race ./...`. To try the app on a real desktop and tablet, see `scripts/hwtest.py`.
 
 The rest of this page covers the tools that came before it, still needed for pairing and files.
 
@@ -59,7 +59,8 @@ tested over USB on this tablet (2026-12-14): list, upload, download, delete, scr
 
 This adds a network link over USB until the cable is replugged. The MTP folders disappear for a
 moment during the change, then keep working.
-Use `--wifi` before the command to go over Wi-Fi (untested: not found on the network tried).
+Use `--wifi` before the command to go over Wi-Fi. The tablet must be awake and on the same network.
+Networks that keep devices apart, as many public ones do, may not work.
 
 **One-time setup, needed for a stable USB link.** Without it NetworkManager waits for
 DHCP, which the tablet doesn't offer, and drops the link after a few minutes. Run

@@ -17,12 +17,12 @@ What the app should do, from the user's side. See the [goals](../goals.md) for w
 | [08. Install it easily](08-install-package.md) | M2 | Requested |
 | [09. Keep the tablet's own file transfer usable](09-keep-usb-file-mode.md) | M1 | Suggested, to be confirmed |
 | [10. Have it ready at login](10-run-in-background.md) | M5 | Suggested, to be confirmed |
+| [12. Use it over Wi-Fi](12-use-over-wifi.md) | Wi-Fi, after M2 | Requested |
 
 ## Later
 
 | Story | Milestone | Origin |
 |---|---|---|
 | [11. Sync in both directions](11-two-way-sync.md) | After 1.0 | Requested |
-| [12. Use it over Wi-Fi](12-use-over-wifi.md) | After 1.0 | Requested |
 | [13. Cast from a computer without a desktop](13-headless-casting.md) | After 1.0 | Requested |
 | [14. Use similar tablets](14-other-tablets.md) | After 1.0 | Requested |

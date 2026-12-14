@@ -1,0 +1,88 @@
+# q-cast
+
+A top-bar Linux app, in Go, for Fujitsu Quaderno tablets. The point is **convenience**, not speed:
+0.3 s per picture is accepted as good enough, so don't optimise frame rate.
+
+Read before planning work:
+
+- [docs/goals.md](docs/goals.md): goals, non-goals, decisions already made
+- [docs/implementation-plan.md](docs/implementation-plan.md): tablet facts, design, milestones, open decisions
+- [docs/user-stories/](docs/user-stories/README.md): acceptance criteria, one file per story
+
+Go, GPL-3.0-or-later, deb through a PPA first: these are settled.
+
+## Commands
+
+```bash
+CGO_ENABLED=0 go build ./cmd/q-cast      # must build without C
+go vet ./... && go test -race ./...
+scripts/hwtest.py                        # drive the real app: menu, clicks, timeline (run it for help)
+.venv/bin/quaderno --help                # reference tool in Python, still needed for pairing and files
+```
+
+The installed `staticcheck` is too old for this Go version and fails with "internal error in importing".
+That isn't a fault in the code.
+
+## Rules for the code
+
+- `usb`, `tablet`, `cast`, `web` and `app` must not import `desktop`. Headless casting depends on it.
+- The tablet accepts **one login at a time**. Everything goes through the one `tablet.Client`.
+- In `app.App`, fields marked "owned by Run" are touched only through `post`.
+- Errors the user can fix are `app.UserError`, with the next step in the text. Others are retried.
+- Never log or show serial numbers, client IDs, keys or document names.
+- Nothing may replace or delete documents on the tablet without the user asking.
+- Time-dependent tests use `testing/synctest`. Don't use the outer `t.Context()` inside its bubble.
+
+## Working with the real tablet
+
+Passing tests aren't enough. The fake tablet once failed politely where the real one hangs, which hid a
+30-second freeze. When the real tablet surprises us, **first make the fake behave the same way**, see the
+test fail, then fix the code.
+
+- Quit q-cast before using `.venv/bin/quaderno` or `quadcast.py`, and the other way round. They log each
+  other out, which looks like random 401 errors. Check what is running first, and leave the user's own
+  programs alone.
+- Write tests use only files created for the test, and remove them afterwards. Deleting or changing
+  anything else needs the user's OK.
+- The screen shows the user's private notes. Don't save pictures of it in the repository.
+- An all-black picture means the tablet is asleep. Ask the user to press the power button.
+- Unplugging, waking, drawing and typing the PIN need the user. Ask like this:
+  - Say what to do **before** starting the command that waits, as one numbered list.
+  - Listen for everything at once with `scripts/hwtest.py watch`, for 5 minutes or more. Separate short
+    timeouts one after another ran out before the user got to them.
+  - Say whether anything will be sent to or changed on the tablet.
+
+## Checking claims
+
+Mistakes made here came from stating guesses as facts. Two ended up in the docs: that the file transfer
+folders don't work alongside the network link (they do), and that GPL-3 was unavoidable (it wasn't).
+
+- Write in the docs only what was measured or read in a source. Mark the rest "not tested".
+- If a result is odd, suspect the test first: another client logged in, or a check that matched itself.
+- The tablet's protocol isn't documented. Look in `sarraga/quaderno` (`docs/API.md`, tested on the same
+  firmware), then `janten/dpt-rp1-py`. For how the tablet is meant to be used, read
+  [Fujitsu's guide](https://www.fmworld.net/digital-paper/support/download/pdf/B6FK5131.pdf) (Japanese;
+  `pdftotext -layout` works).
+- Read third-party code before running it against the tablet, and pin the commit.
+
+## Process
+
+- One milestone at a time, in the order of the plan. Try the risky parts first in `spikes/`.
+- A milestone is done when it has worked on the real tablet, its story criteria are ticked or explained,
+  and the plan says what was measured and what is left.
+- The user commits and pushes. Don't commit unless asked. Mention new files, since `git commit -a` skips them.
+
+## Shell
+
+- The shell is zsh: `$VAR` isn't split into words, and an unmatched `*` is an error. Quote globs, and use
+  functions or a script file instead of commands stored in variables.
+- `pgrep -f NAME` also matches the command that runs it. Use `pgrep -x`.
+- Put things that need approval (installing, changing USB mode, removing files) in their own command.
+  Mixed with other work, the whole command is refused.
+
+## Not checked yet
+
+- Building with Go 1.26, which the PPA will use. Development so far used 1.27.
+- Anything on Ubuntu 26.10, the next development machine. M0 and M1 ran on 25.10.
+- Copying into the tablet's `Import` folder while q-cast is connected.
+- Wi-Fi in q-cast itself. Only `quadcast.py --wifi` has been used, by the user, on a home network.

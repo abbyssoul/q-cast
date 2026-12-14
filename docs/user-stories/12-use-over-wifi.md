@@ -1,6 +1,6 @@
 # 12. Use it over Wi-Fi
 
-**Release:** Later | **Milestone:** After 1.0 | **Origin:** Requested
+**Release:** 1.0 | **Milestone:** Wi-Fi, after M2 | **Origin:** Requested
 
 As a user, I want to cast and copy files over Wi-Fi, so that I don't need the cable.
 
@@ -12,4 +12,6 @@ As a user, I want to cast and copy files over Wi-Fi, so that I don't need the ca
 
 ## Notes
 
-- Not tested yet: the tablet wasn't found on the one network tried.
+- Works with the Python viewer: `quadcast.py --wifi` found the tablet and cast its screen on a home
+  network, using the pairing made over USB. Speed not measured yet.
+- On a public network the tablet wasn't found.

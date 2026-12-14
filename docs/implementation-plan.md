@@ -125,6 +125,16 @@ Stories [03](user-stories/03-pair-tablet.md), [08](user-stories/08-install-packa
 Packaging comes this early because it replaces the manual setup step, which nobody else
 should have to do.
 
+### Wi-Fi (after M2, before M3)
+
+Story [12](user-stories/12-use-over-wifi.md). Moved forward on 2026-12-14, once the Python viewer had cast
+over a home network. Pairing, login and casting stay the same. What is missing:
+
+- [ ] Find the paired tablet on the network, and check that it is the right one
+- [ ] Show a tablet that is available without being plugged in
+- [ ] Decide when to connect, so that the tablet can sleep and its battery lasts
+- [ ] Measure speed over Wi-Fi
+
 ### M3. Files: release 0.2
 
 Stories [05](user-stories/05-upload-files.md), [06](user-stories/06-download-file.md)
@@ -149,10 +159,9 @@ Story [10](user-stories/10-run-in-background.md)
 
 ### After 1.0
 
-[Wi-Fi](user-stories/12-use-over-wifi.md), [two-way sync](user-stories/11-two-way-sync.md),
+[Two-way sync](user-stories/11-two-way-sync.md),
 [headless casting](user-stories/13-headless-casting.md),
-[other tablets](user-stories/14-other-tablets.md), snap. Wi-Fi can be tried earlier, as soon as
-tablet and computer share a home network.
+[other tablets](user-stories/14-other-tablets.md), snap.
 
 ## Testing
 
