@@ -8,8 +8,11 @@
 
 Shows whether the tablet is plugged in, and casts its screen to your browser.
 
-Needs a desktop with top-bar icons, which Ubuntu has. There is no PPA yet. To make and install the
-package yourself on Ubuntu 24.04, 26.04 or 26.10:
+Needs a desktop with top-bar icons, which Ubuntu has. There is no PPA yet. Packages for Ubuntu
+24.04, 26.04 and 26.10 are under [Releases](https://github.com/abbyssoul/q-cast/releases), once there is
+one. Install the downloaded file with `sudo apt install ./q-cast_*.deb`.
+
+To make the package yourself:
 
     sudo apt install debhelper golang-1.26-go
     dpkg-buildpackage -b -us -uc          # makes ../q-cast_*.deb

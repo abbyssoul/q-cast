@@ -125,9 +125,9 @@ Stories [03](user-stories/03-pair-tablet.md), [08](user-stories/08-install-packa
 - [x] Tested on a clean desktop of each supported Ubuntu release (2026-12-14, virtual machines with the
       tablet passed through): USB permission after plugging in, and casting with the link up for 4 minutes
       or more. On 26.10 also pairing right after installing, with the tablet already plugged in
-- [ ] Automated tests on GitHub, including the package on each release. Written
-      (`.github/workflows/test.yml`), and the package steps pass locally in the same Ubuntu images. Not run
-      on GitHub yet
+- [x] Automated tests on GitHub, including the package on each release (`.github/workflows/test.yml`)
+- [ ] Packages under Releases on GitHub (`.github/workflows/release.yml`). The steps for amd64 pass
+      locally; nothing has been released yet
 - [ ] The first PPA upload
 
 Packaging comes this early because it replaces the manual setup step, which nobody else
@@ -294,6 +294,16 @@ stopped. Nothing was lost. Such an entry has to be deleted in the tablet's setti
 To test in LXD virtual machines, use `images:ubuntu/26.10/desktop` and the like. LXD doesn't notice when
 the tablet changes mode: remove and add its USB device again. The 24.04 image also needs
 `linux-modules-extra` for the kernel's USB network driver, which a normal 24.04 desktop has.
+
+### Releases on GitHub
+
+Pushing a tag like `v0.1.0` runs the tests, builds the package for amd64 and arm64, and publishes both
+with their checksums. `v0.1.0-rc.1` makes a pre-release. The newest entry in `debian/changelog` must have
+the same version, or the release stops.
+
+- One package serves all supported Ubuntu releases, since q-cast needs no system libraries.
+- It doesn't update itself. That is what the PPA is for.
+- arm64 is built and tested automatically, but hasn't been tried with a tablet.
 
 ### Snap (after 1.0)
 

@@ -1,0 +1,93 @@
+name: Release
+
+# Pushing a tag like v0.1.0 or v0.1.0-rc.1 tests q-cast, builds its packages and
+# publishes them as a GitHub release. Started by hand, it does the same but
+# publishes nothing.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  package:
+    name: Package for ${{ matrix.arch }}
+    needs: test
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    # q-cast needs no system libraries, so the package from the oldest release
+    # works on the newer ones too.
+    container: ubuntu:24.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the build tools
+        run: |
+          apt-get update -q
+          apt-get install -qy --no-install-recommends build-essential ca-certificates debhelper golang-1.26-go
+      - name: Set the version from the tag
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: scripts/release-version.sh "$TAG"
+      - name: Build
+        run: dpkg-buildpackage -b -us -uc
+      - name: Install and run
+        run: |
+          apt-get install -qy --no-install-recommends ../q-cast_*.deb
+          q-cast -version
+          mkdir release
+          # GitHub doesn't keep a "~" in file names.
+          for deb in ../q-cast_*.deb; do cp "$deb" "release/$(basename "$deb" | tr '~' '-')"; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: package-${{ matrix.arch }}
+          path: release/*.deb
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    if: github.event_name == 'push'
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: package-*
+          path: release
+          merge-multiple: true
+      # Fails if the version has been released before: published files don't change.
+      - name: Create the release
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd release
+          sha256sum -- *.deb | tee checksums.txt
+          case $TAG in
+          *-*) kind="--prerelease --latest=false" ;;
+          *) kind=--latest ;;
+          esac
+          # shellcheck disable=SC2086 # $kind is one or two options
+          gh release create "$TAG" *.deb checksums.txt --verify-tag --title "q-cast $TAG" --generate-notes $kind
