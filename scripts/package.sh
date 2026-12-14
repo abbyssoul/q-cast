@@ -28,7 +28,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 tree=$work/q-cast-$version
 mkdir "$tree"
-git ls-files -z -- . ':!spikes' ':!quadcast.py' ':!test_quadcast.py' |
+git ls-files -z -- . ':!quadcast.py' ':!test_quadcast.py' |
 	xargs -0 cp --parents -t "$tree"
 (
 	cd "$tree"

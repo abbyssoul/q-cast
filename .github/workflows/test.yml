@@ -1,0 +1,61 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26" # what the PPA builds with
+      - name: Format
+        run: test -z "$(gofmt -l cmd internal | tee /dev/stderr)"
+      - run: go mod tidy -diff
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: Build without C
+        run: go build ./cmd/q-cast
+        env:
+          CGO_ENABLED: "0"
+      - name: Only the app itself may use the desktop
+        run: |
+          deps=$(go list -deps ./internal/usb ./internal/tablet ./internal/cast ./internal/web ./internal/app)
+          if grep q-cast/internal/desktop <<< "$deps"; then exit 1; fi
+      - name: Python viewer
+        run: python3 -m unittest test_quadcast
+
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["24.04", "26.04", "26.10"]
+    container: ubuntu:${{ matrix.ubuntu }}
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the build tools
+        run: |
+          apt-get update -q
+          apt-get install -qy --no-install-recommends build-essential ca-certificates debhelper golang-1.26-go
+      - name: Build
+        run: dpkg-buildpackage -b -us -uc
+      - name: Install, run and remove
+        run: |
+          apt-get install -qy --no-install-recommends ../q-cast_*.deb
+          q-cast -version
+          # NetworkManager ignores the profile unless only root can read it.
+          test "$(stat -c %a /usr/lib/NetworkManager/system-connections/q-cast.nmconnection)" = 600
+          apt-get purge -qy q-cast
+          test ! -e /usr/lib/udev/rules.d/60-q-cast.rules

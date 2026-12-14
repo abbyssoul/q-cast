@@ -125,7 +125,10 @@ Stories [03](user-stories/03-pair-tablet.md), [08](user-stories/08-install-packa
 - [x] Tested on a clean desktop of each supported Ubuntu release (2026-12-14, virtual machines with the
       tablet passed through): USB permission after plugging in, and casting with the link up for 4 minutes
       or more. On 26.10 also pairing right after installing, with the tablet already plugged in
-- [ ] Source on GitHub with automated tests, and the first PPA upload
+- [ ] Automated tests on GitHub, including the package on each release. Written
+      (`.github/workflows/test.yml`), and the package steps pass locally in the same Ubuntu images. Not run
+      on GitHub yet
+- [ ] The first PPA upload
 
 Packaging comes this early because it replaces the manual setup step, which nobody else
 should have to do.
