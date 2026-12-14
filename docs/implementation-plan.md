@@ -219,7 +219,29 @@ Story [10](user-stories/10-run-in-background.md)
 
 [Two-way sync](user-stories/11-two-way-sync.md),
 [headless casting](user-stories/13-headless-casting.md),
-[other tablets](user-stories/14-other-tablets.md), snap.
+[other tablets](user-stories/14-other-tablets.md),
+[calendar on the tablet](user-stories/17-calendar-on-tablet.md), snap.
+
+#### Calendar: what we know
+
+Checked on 2026-12-14:
+
+- The tablet's Schedule menu lists ordinary PDFs from the folder `Document/Schedule`. Links between pages
+  are ordinary PDF links.
+- Evolution Data Server answers over D-Bus, so no extra libraries are needed. Calendars are listed by
+  `org.gnome.evolution.dataserver.Sources5`; events come from `...Calendar8`.
+- Handwriting in a schedule is stored as PDF Ink annotations, so q-cast can tell whether there are notes.
+- Those annotations can be moved to another PDF. Three small marks copied to a blank PDF were drawn in
+  exactly the same place on the laptop.
+
+Not tested:
+
+- Reading real events, repeating events and time zones. The laptop's calendars were empty.
+- Whether the tablet shows moved handwriting, and lets you erase and edit it.
+- Whether a PDF made by q-cast appears in the Schedule menu.
+
+Moving notes is left out of the first version. Besides the untested part, notes keep their position on the
+page, not their event: if a meeting moves, its note ends up beside something else.
 
 ### Looked at, not planned
 

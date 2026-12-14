@@ -28,3 +28,4 @@ What the app should do, from the user's side. See the [goals](../goals.md) for w
 | [11. Sync in both directions](11-two-way-sync.md) | After 1.0 | Requested |
 | [13. Cast from a computer without a desktop](13-headless-casting.md) | After 1.0 | Requested |
 | [14. Use similar tablets](14-other-tablets.md) | After 1.0 | Requested |
+| [17. See my calendar on the tablet](17-calendar-on-tablet.md) | After 1.0 | Requested |
