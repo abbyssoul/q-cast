@@ -211,10 +211,10 @@ func TestRefusals(t *testing.T) {
 	}
 }
 
-func TestLoadPairing(t *testing.T) {
+func TestLoadTool(t *testing.T) {
 	f, p := newFake(t)
 	dir := t.TempDir()
-	if _, err := LoadPairing(dir); !errors.Is(err, ErrNotPaired) {
+	if _, err := loadTool(dir); !errors.Is(err, ErrNotPaired) {
 		t.Errorf("empty directory: %v", err)
 	}
 	write := func(name string, b []byte) {
@@ -223,12 +223,12 @@ func TestLoadPairing(t *testing.T) {
 		}
 	}
 	write("deviceid.dat", []byte("me\n"))
-	if _, err := LoadPairing(dir); !errors.Is(err, ErrNotPaired) {
+	if _, err := loadTool(dir); !errors.Is(err, ErrNotPaired) {
 		t.Errorf("incomplete pairing: %v", err)
 	}
 	write("privatekey.dat", pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(p.Key)}))
 	write("devicecert.bin", pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: p.Cert}))
-	loaded, err := LoadPairing(dir)
+	loaded, err := loadTool(dir)
 	if err != nil {
 		t.Fatal(err)
 	}

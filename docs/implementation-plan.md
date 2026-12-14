@@ -17,6 +17,8 @@ Measured on a Quaderno A5 Gen 2 (FMVDP51), firmware 2.2.09.11030FP, over USB.
 | It starts in serial mode (`04c5:1656`) and is switched to network mode (`04c5:1657`). The file transfer folders work in both | Connect on plug-in ([story 09](user-stories/09-keep-usb-file-mode.md)) |
 | Changing mode looks like unplugging and plugging in again | Treat both as one plug-in, so the user gets one notification |
 | It doesn't hand out network addresses | Needs a NetworkManager profile, or the link drops after a few minutes |
+| It shows a pairing PIN for about 2 minutes (valid after 115 s, refused after 130 s) | Stop waiting after 2 minutes, and offer a new PIN |
+| Pairing another program doesn't end earlier pairings | q-cast keeps its own pairing and leaves the `quaderno` tool's alone |
 | TLS 1.2 with a self-signed 2048-bit certificate | Go's standard library connects. Accept only the certificate saved at pairing |
 
 ## Design
@@ -116,8 +118,9 @@ Left for later:
 
 Stories [03](user-stories/03-pair-tablet.md), [08](user-stories/08-install-package.md)
 
-- [ ] Pairing with the PIN. Until then the app uses the `quaderno` tool's pairing, and its messages
-      refer to that tool
+- [x] Pairing with the PIN (2026-12-14). An existing pairing of the `quaderno` tool is used too.
+      Still to try on the tablet: pairing while it is asleep, and unplugging it while it shows a PIN
+- [ ] Replace the message about missing USB permission, which still refers to the `quaderno` tool
 - [ ] Deb package with the udev rule, NetworkManager profile, icon and app entry
 - [ ] Tested on a clean install of each supported Ubuntu release
 - [ ] Source on GitHub with automated tests, and the first PPA upload
@@ -134,6 +137,8 @@ over a home network. Pairing, login and casting stay the same. What is missing:
 - [ ] Show a tablet that is available without being plugged in
 - [ ] Decide when to connect, so that the tablet can sleep and its battery lasts
 - [ ] Measure speed over Wi-Fi
+- [ ] Try document actions on the tablet, with a throwaway program
+      ([what to find out](#from-the-tablet-after-m3))
 
 ### M3. Files: release 0.2
 
@@ -141,6 +146,44 @@ Stories [05](user-stories/05-upload-files.md), [06](user-stories/06-download-fil
 
 - [ ] Browse, search and download
 - [ ] Upload with folder choice and name conflicts
+
+### From the tablet (after M3)
+
+Stories [15](user-stories/15-send-from-tablet.md), [16](user-stories/16-cast-from-tablet.md). They need
+Wi-Fi, and 15 needs the downloads from M3.
+
+The tablet's API can attach **actions** to a document (`PUT /documents/{id}/attribute`). Each adds an
+entry to that document's menu. Tapping it makes the tablet request a web address, and it can show a
+message for success and failure. The call is listed in notes on the Quaderno's API
+([sarraga/quaderno](https://github.com/sarraga/quaderno/blob/main/docs/API.md)), and its fields in
+Sony's [endpoint reference](https://github.com/DPT-RP1/DigitalPaperApp/blob/master/doc/endpoints.json).
+**None of this has been tried on a Quaderno.**
+
+Find out first, using a throwaway document:
+
+- [ ] Does the menu entry appear, where, and does tapping it send a request?
+- [ ] What does the request contain? Is the document or the tablet identified in it?
+- [ ] Does it work for notes, and does the action survive editing, renaming and copying?
+- [ ] Does it reach the computer over USB, or only over Wi-Fi?
+- [ ] Does it accept HTTPS with our own certificate, or only plain HTTP?
+- [ ] Does it accept a name instead of a number as address? The computer's number can change
+
+Then:
+
+- [ ] Add the entries to documents, including new ones, and remove them when turned off
+- [ ] Receive the requests and act on them
+
+Design rules:
+
+- **The request is only a doorbell.** It names an action and a document, and carries nothing else that
+  q-cast trusts. The document is fetched over the paired connection.
+- The receiving port is separate from the local pages, is open to the network only while this feature
+  is on, and can do nothing but these actions.
+- Each address has a secret, so that other devices can't ring. With plain HTTP, someone listening on
+  the network could copy it. The worst they could do must stay harmless: open the casting page on the
+  user's own computer, or save a document again.
+- Adding an entry changes a document's attributes on the tablet, so the user is asked first, and
+  attributes set by someone else are left alone.
 
 ### M4. Backup: release 0.3
 
@@ -162,6 +205,13 @@ Story [10](user-stories/10-run-in-background.md)
 [Two-way sync](user-stories/11-two-way-sync.md),
 [headless casting](user-stories/13-headless-casting.md),
 [other tablets](user-stories/14-other-tablets.md), snap.
+
+### Looked at, not planned
+
+**Being the tablet's "Control Server".** That setting is for DCSS, Linfiny's software for organisations
+with many tablets. The form asks for an address, a port and a registration code. What the tablet then
+sends isn't published. It could be observed, but for one user it adds little to Wi-Fi and document
+actions.
 
 ## Testing
 

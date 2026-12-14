@@ -17,7 +17,7 @@ Go, GPL-3.0-or-later, deb through a PPA first: these are settled.
 CGO_ENABLED=0 go build ./cmd/q-cast      # must build without C
 go vet ./... && go test -race ./...
 scripts/hwtest.py                        # drive the real app: menu, clicks, timeline (run it for help)
-.venv/bin/quaderno --help                # reference tool in Python, still needed for pairing and files
+.venv/bin/quaderno --help                # reference tool in Python, still needed for USB setup and files
 ```
 
 The installed `staticcheck` is too old for this Go version and fails with "internal error in importing".

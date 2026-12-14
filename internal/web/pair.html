@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Pair the tablet - q-cast</title>
+<link rel="stylesheet" href="pair.css">
+<main>
+  <h1>Pair the tablet</h1>
+  <p id="message" role="status">Connecting to the tablet...</p>
+  <form id="form" hidden>
+    <label for="pin">PIN</label>
+    <input id="pin" inputmode="numeric" autocomplete="off" maxlength="32" required>
+    <button>Pair</button>
+  </form>
+  <button id="again" hidden>Show a new PIN</button>
+  <button id="cast" hidden>Start casting</button>
+</main>
+<script src="key.js"></script>
+<script src="pair.js"></script>
+</html>

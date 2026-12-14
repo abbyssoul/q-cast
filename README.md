@@ -8,17 +8,21 @@
 
 Shows whether the tablet is plugged in, and casts its screen to your browser.
 
-Needs Go 1.26 or newer, a desktop with top-bar icons (Ubuntu has them), the one-time USB setup and
-the pairing described under [Full access](#full-access-sarragaquaderno).
+Needs Go 1.26 or newer, a desktop with top-bar icons (Ubuntu has them), and the one-time USB setup
+described under [Full access](#full-access-sarragaquaderno).
 
     CGO_ENABLED=0 go build ./cmd/q-cast
     ./q-cast             # -debug logs what it does
+
+The first time, choose **Pair the tablet** in the menu or **Pair** in the notification, and type the
+PIN that the tablet shows. A pairing made with the `quaderno` tool below is used if there is one.
+q-cast keeps its own in `~/.config/q-cast/pairing.json`, readable only by you.
 
 Quit q-cast before using the Python tools below: the tablet accepts one login at a time.
 
 Tests: `go test -race ./...`. To try the app on a real desktop and tablet, see `scripts/hwtest.py`.
 
-The rest of this page covers the tools that came before it, still needed for pairing and files.
+The rest of this page covers the tools that came before it, still needed for the USB setup and for files.
 
 Device: FMVDP51, firmware 2.2.09.11030FP, USB ID 04c5:1656.
 

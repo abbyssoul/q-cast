@@ -6,9 +6,11 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/abbyssoul/q-cast/internal/app"
 	"github.com/abbyssoul/q-cast/internal/cast"
 )
 
@@ -16,10 +18,20 @@ type viewer struct{ next cast.Update }
 
 func (v *viewer) Wait(context.Context, int) cast.Update { return v.next }
 
+type actions struct {
+	status app.PairStatus
+	calls  []string
+}
+
+func (a *actions) WaitPairing(context.Context, int) app.PairStatus { return a.status }
+func (a *actions) PairAgain()                                      { a.calls = append(a.calls, "pair") }
+func (a *actions) EnterPIN(pin string)                             { a.calls = append(a.calls, "pin "+pin) }
+func (a *actions) CastHere()                                       { a.calls = append(a.calls, "cast") }
+
 func serve(t *testing.T) (*Server, *viewer, string) {
 	t.Helper()
 	v := &viewer{}
-	s, err := Listen(v)
+	s, err := Listen(v, &actions{status: app.PairStatus{Seq: 3, Step: app.PairPIN}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,9 +119,38 @@ func TestAnswers(t *testing.T) {
 			t.Errorf("%+v: got %d, want %d", c.next, status, c.want)
 		}
 	}
-	for path, want := range map[string]int{"/": 200, "/cast.js": 200, "/cast.css": 200, "/nothing": 404, "/frame": 403} {
+	for path, want := range map[string]int{"/": 200, "/cast.js": 200, "/cast.css": 200, "/key.js": 200,
+		"/pair": 200, "/pair.js": 200, "/pair.css": 200, "/pair/status?after=0": 403, "/pair/pin": 405, "/nothing": 404, "/frame": 403} {
 		if status, _, _ := ask(t, "GET", base+path, ""); status != want {
 			t.Errorf("%s: got %d, want %d", path, status, want)
 		}
+	}
+}
+
+func TestPairing(t *testing.T) {
+	s, _, base := serve(t)
+	a := s.actions.(*actions)
+	if address, code, _ := strings.Cut(s.PairURL(), "#"); address != base+"/pair" || code == "" {
+		t.Errorf("address %s", address)
+	}
+	if status, _, body := ask(t, "GET", base+"/pair/status?after=0", "", KeyHeader, s.key); status != 200 ||
+		strings.TrimSpace(body) != `{"seq":3,"step":"pin","text":""}` {
+		t.Errorf("status: %d %s", status, body)
+	}
+	for _, path := range []string{"/pair/start", "/pair/pin", "/cast/start"} {
+		if status, _, _ := ask(t, "POST", base+path, "1"); status != 403 {
+			t.Errorf("%s without the key: %d", path, status)
+		}
+	}
+	if a.calls != nil {
+		t.Errorf("acted without the key: %v", a.calls)
+	}
+	for _, path := range []string{"/pair/start", "/pair/pin", "/cast/start"} {
+		if status, _, _ := ask(t, "POST", base+path, "0123", KeyHeader, s.key); status != 200 {
+			t.Errorf("%s: %d", path, status)
+		}
+	}
+	if want := []string{"pair", "pin 0123", "cast"}; !slices.Equal(a.calls, want) {
+		t.Errorf("did %v, want %v", a.calls, want)
 	}
 }

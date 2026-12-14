@@ -45,6 +45,13 @@ func (e *StatusError) Error() string {
 	return fmt.Sprintf("the tablet refused the request (%d %s %s)", e.Status, e.Code, e.Message)
 }
 
+func statusError(status int, body []byte) error {
+	se := &StatusError{}
+	_ = json.Unmarshal(body, se) // without details the status alone has to do
+	se.Status = status
+	return se
+}
+
 // Client is a logged-in session.
 //
 // The tablet accepts one login at a time: a new one ends the one before. So the
@@ -207,10 +214,7 @@ func (c *Client) send(ctx context.Context, method, path string, body any, cookie
 		return nil, nil, errors.New("the tablet's answer is too large")
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
-		se := &StatusError{}
-		_ = json.Unmarshal(b, se) // without details the status alone has to do
-		se.Status = res.StatusCode
-		return nil, nil, se
+		return nil, nil, statusError(res.StatusCode, b)
 	}
 	return b, res.Header, nil
 }

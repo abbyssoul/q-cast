@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"log/slog"
+	"net"
 	"os"
 	"os/signal"
 	"sync"
@@ -59,6 +60,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	store, err := tablet.UserStore()
+	if err != nil {
+		return err
+	}
 	settings, err := app.LoadSettings(settingsPath)
 	if err != nil {
 		slog.Warn("using the default settings", "error", err)
@@ -70,34 +75,41 @@ func run() error {
 
 	tray := desktop.NewTray()
 	var pages *web.Server
+	open := func(url string) {
+		if err := desktop.OpenBrowser(url); err != nil {
+			slog.Error("opening the browser", "error", err)
+			bus.Tell("q-cast can't open your browser", err.Error())
+		}
+	}
 	a := app.New(app.Deps{
 		Find: func() (string, bool) {
 			d, err := usb.System.Find()
 			return d.ID, err == nil
 		},
-		Connect: connect,
-		Events:  events,
-		Show:    tray.Show,
-		Plugged: bus.Plugged,
-		Removed: bus.Removed,
-		OpenPage: func() {
-			if err := desktop.OpenBrowser(pages.CastURL()); err != nil {
-				slog.Error("opening the browser", "error", err)
-				bus.Tell("q-cast can't open your browser", err.Error())
-			}
+		Connect: func(ctx context.Context) (app.Session, error) { return connect(ctx, store) },
+		Pair: func(ctx context.Context, askPIN func(context.Context) (string, error)) error {
+			return pair(ctx, store, askPIN)
 		},
-		Save: func(s app.Settings) error { return app.SaveSettings(settingsPath, s) },
+		Paired:      func() bool { _, err := store.Load(); return err == nil },
+		Events:      events,
+		Show:        tray.Show,
+		Plugged:     bus.Plugged,
+		Refused:     bus.Refused,
+		Removed:     bus.Removed,
+		OpenPage:    func() { open(pages.CastURL()) },
+		OpenPairing: func() { open(pages.PairURL()) },
+		Save:        func(s app.Settings) error { return app.SaveSettings(settingsPath, s) },
 	}, settings, app.DefaultTiming)
-	if pages, err = web.Listen(a.Caster); err != nil {
+	if pages, err = web.Listen(a.Caster, a); err != nil {
 		return err
 	}
-	bus.OnCast(a.StartCasting)
+	bus.OnClick(a.StartCasting, a.Pair)
 
 	var wg sync.WaitGroup
 	wg.Go(func() { a.Run(ctx) })
 	wg.Go(func() {
 		if err := pages.Serve(ctx); err != nil {
-			slog.Error("serving the casting page", "error", err)
+			slog.Error("serving the pages", "error", err)
 		}
 	})
 	tray.Run(a, ctx.Done())
@@ -107,12 +119,8 @@ func run() error {
 }
 
 // connect brings up the USB link and logs in.
-func connect(ctx context.Context) (app.Session, error) {
-	dir, err := tablet.PairingDir()
-	if err != nil {
-		return nil, err
-	}
-	pairing, err := tablet.LoadPairing(dir)
+func connect(ctx context.Context, store tablet.Store) (app.Session, error) {
+	pairings, err := store.Load()
 	if err != nil {
 		return nil, explain(err)
 	}
@@ -120,11 +128,46 @@ func connect(ctx context.Context) (app.Session, error) {
 	if err != nil {
 		return nil, explain(err)
 	}
-	c, err := tablet.Dial(ctx, addr, pairing)
-	if err != nil {
-		return nil, explain(err)
+	// The quaderno tool may have paired this tablet after the app did.
+	var refused error
+	for _, p := range pairings {
+		c, err := tablet.Dial(ctx, addr, p)
+		if err == nil {
+			return session{c}, nil
+		}
+		if !errors.Is(err, tablet.ErrNotPaired) && !errors.Is(err, tablet.ErrWrongTablet) {
+			return nil, err
+		}
+		if refused == nil {
+			refused = err
+		}
 	}
-	return session{c}, nil
+	return nil, explain(refused)
+}
+
+// pair brings up the USB link, pairs, and stores the pairing once it has worked.
+func pair(ctx context.Context, store tablet.Store, askPIN func(context.Context) (string, error)) error {
+	addr, err := usb.System.Connect(ctx)
+	if err != nil {
+		return explain(err)
+	}
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	p, err := tablet.Pair(ctx, net.JoinHostPort(host, tablet.PairingPort), askPIN)
+	if err != nil {
+		return explain(err)
+	}
+	c, err := tablet.Dial(ctx, addr, p)
+	if err != nil {
+		return err
+	}
+	c.Close()
+	if err := store.Save(p); err != nil {
+		return &app.UserError{Text: "The pairing can't be saved: " + err.Error(), Err: err}
+	}
+	return nil
 }
 
 type session struct{ *tablet.Client }
@@ -143,13 +186,16 @@ func explain(err error) error {
 		cause error
 		text  string
 	}{
-		{tablet.ErrNotPaired, "Not paired. Run: quaderno pair --force"},
-		{tablet.ErrWrongTablet, "Not the paired tablet. Run: quaderno pair --force"},
+		{tablet.ErrNotPaired, "Not paired. Choose \"Pair the tablet\"."},
+		{tablet.ErrWrongTablet, "This isn't the paired tablet. Choose \"Pair the tablet\" to use it."},
+		{tablet.ErrWrongPIN, "That wasn't the PIN on the tablet. Try again with a new one."},
+		{tablet.ErrPINGone, "The tablet has closed the PIN. Try again with a new one."},
 		{tablet.ErrAsleep, "The tablet is asleep. Press its power button to wake it."},
 		{usb.ErrPermission, "No USB permission. Run: quaderno linux-setup | sh"},
 	} {
 		if errors.Is(err, k.cause) {
-			return &app.UserError{Text: k.text, Err: err}
+			unpaired := k.cause == tablet.ErrNotPaired || k.cause == tablet.ErrWrongTablet
+			return &app.UserError{Text: k.text, Err: err, Unpaired: unpaired}
 		}
 	}
 	return err

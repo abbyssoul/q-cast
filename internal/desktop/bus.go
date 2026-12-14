@@ -27,8 +27,8 @@ type Bus struct {
 	conn *dbus.Conn
 
 	mu      sync.Mutex
-	current uint32 // notification on screen, 0 if none
-	onCast  func()
+	current uint32            // notification on screen, 0 if none
+	actions map[string]func() // what the buttons do
 }
 
 // Connect joins the desktop session. Only one copy of the app can do so.
@@ -61,10 +61,10 @@ func (b *Bus) HasTray() bool {
 	return err == nil && has
 }
 
-// OnCast sets what the notification's button does, and starts listening.
-func (b *Bus) OnCast(f func()) {
+// OnClick sets what the buttons on notifications do, and starts listening.
+func (b *Bus) OnClick(cast, pair func()) {
 	b.mu.Lock()
-	b.onCast = f
+	b.actions = map[string]func(){"cast": cast, "pair": pair}
 	b.mu.Unlock()
 	signals := make(chan *dbus.Signal, 16)
 	b.conn.Signal(signals)
@@ -85,16 +85,26 @@ func (b *Bus) handle(s *dbus.Signal) {
 	if ours {
 		b.current = 0
 	}
-	f := b.onCast
+	button, _ := s.Body[1].(string)
+	f := b.actions[button]
 	b.mu.Unlock()
-	if ours && s.Name == notifyName+".ActionInvoked" && s.Body[1] == "cast" {
+	if ours && s.Name == notifyName+".ActionInvoked" && f != nil {
 		f()
 	}
 }
 
 // Plugged tells the user that a tablet was plugged in.
-func (b *Bus) Plugged() {
+func (b *Bus) Plugged(paired bool) {
+	if !paired {
+		b.notify("Tablet plugged in", "Pair it with this computer to use it.", "pair", "Pair")
+		return
+	}
 	b.notify("Tablet plugged in", "", "cast", "Start casting")
+}
+
+// Refused tells the user that the tablet doesn't accept the pairing.
+func (b *Bus) Refused() {
+	b.notify("The tablet isn't paired", "Pair it with this computer to use it.", "pair", "Pair")
 }
 
 // Tell shows a plain message.

@@ -70,8 +70,14 @@ type world struct {
 	view      View
 	saved     Settings
 	events    chan struct{}
+	unpaired  bool   // no pairing is stored
+	pin       string // what the tablet shows
+	offered   int    // notifications that offer pairing
+	pairPages int
 	modeReset bool // connecting makes the tablet vanish for a second, as the real one does
 }
+
+var errUnpaired = &UserError{Text: "Not paired.", Unpaired: true}
 
 func (w *world) plug(id string) {
 	w.mu.Lock()
@@ -101,16 +107,51 @@ func (w *world) connect(ctx context.Context) (Session, error) {
 	if refuse != nil {
 		return nil, refuse
 	}
+	if w.get().unpaired {
+		return nil, errUnpaired
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.open++
 	return &fakeSession{w: w, end: make(chan struct{})}, nil
 }
 
+// pair plays the tablet, which shows a PIN after a second.
+func (w *world) pair(ctx context.Context, askPIN func(context.Context) (string, error)) error {
+	w.mu.Lock()
+	reset, id := w.modeReset, w.id
+	w.mu.Unlock()
+	if reset {
+		w.plug("")
+		time.Sleep(time.Second)
+		w.plug(id + "-network")
+	}
+	time.Sleep(time.Second)
+	w.mu.Lock()
+	broken := w.broken
+	w.mu.Unlock()
+	if broken {
+		return errors.New("no answer")
+	}
+	pin, err := askPIN(ctx)
+	if err != nil {
+		time.Sleep(2 * time.Second) // taking the PIN off the screen
+		return err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if pin != w.pin {
+		return &UserError{Text: "Wrong PIN."}
+	}
+	w.unpaired, w.refuse = false, nil
+	return nil
+}
+
 func (w *world) get() world {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return world{connects: w.connects, told: w.told, removed: w.removed, pages: w.pages, view: w.view, saved: w.saved, open: w.open}
+	return world{connects: w.connects, told: w.told, removed: w.removed, pages: w.pages, view: w.view, saved: w.saved, open: w.open,
+		offered: w.offered, pairPages: w.pairPages, unpaired: w.unpaired}
 }
 
 func run(t *testing.T, s Settings, body func(*world, *App)) {
@@ -120,8 +161,18 @@ func run(t *testing.T, s Settings, body func(*world, *App)) {
 		a := New(Deps{
 			Find:    func() (string, bool) { w.mu.Lock(); defer w.mu.Unlock(); return w.id, w.id != "" },
 			Connect: w.connect, Events: w.events,
-			Show:    func(v View) { w.mu.Lock(); w.view = v; w.mu.Unlock() },
-			Plugged: count(&w.told), Removed: count(&w.removed), OpenPage: count(&w.pages),
+			Show: func(v View) { w.mu.Lock(); w.view = v; w.mu.Unlock() },
+			Plugged: func(paired bool) {
+				w.mu.Lock()
+				defer w.mu.Unlock()
+				w.told++
+				if !paired {
+					w.offered++
+				}
+			},
+			Pair: w.pair, Paired: func() bool { return !w.get().unpaired },
+			Refused: count(&w.offered), Removed: count(&w.removed),
+			OpenPage: count(&w.pages), OpenPairing: count(&w.pairPages),
 			Save: func(s Settings) error { w.mu.Lock(); w.saved = s; w.mu.Unlock(); return nil },
 		}, s, DefaultTiming)
 		ctx, cancel := context.WithCancel(t.Context())
@@ -173,7 +224,8 @@ func TestAlreadyPluggedIn(t *testing.T) {
 		w := &world{events: make(chan struct{}, 1), id: "1"}
 		a := New(Deps{Find: func() (string, bool) { return "1", true }, Connect: w.connect,
 			Show:    func(v View) { w.mu.Lock(); w.view = v; w.mu.Unlock() },
-			Plugged: func() { t.Error("announced a tablet that was there all along") }, Removed: func() {},
+			Paired:  func() bool { return true },
+			Plugged: func(bool) { t.Error("announced a tablet that was there all along") }, Removed: func() {},
 		}, DefaultSettings, DefaultTiming)
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})

@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/abbyssoul/q-cast/internal/app"
 	"github.com/abbyssoul/q-cast/internal/cast"
 )
 
@@ -31,7 +32,7 @@ const (
 	KeyHeader = "X-Qcast-Key"
 )
 
-//go:embed cast.html cast.css cast.js
+//go:embed *.html *.css *.js
 var assets embed.FS
 
 // Viewer provides the picture.
@@ -39,9 +40,18 @@ type Viewer interface {
 	Wait(ctx context.Context, after int) cast.Update
 }
 
+// Actions is what the pages can ask for. *app.App provides it.
+type Actions interface {
+	WaitPairing(ctx context.Context, after int) app.PairStatus
+	PairAgain()
+	EnterPIN(pin string)
+	CastHere()
+}
+
 // Server serves the pages on a local port.
 type Server struct {
 	viewer   Viewer
+	actions  Actions
 	listener net.Listener
 	key      string
 
@@ -50,16 +60,21 @@ type Server struct {
 }
 
 // Listen opens a free port on this computer only.
-func Listen(v Viewer) (*Server, error) {
+func Listen(v Viewer, a Actions) (*Server, error) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	return &Server{viewer: v, listener: l, key: rand.Text(), codes: map[string]time.Time{}}, nil
+	return &Server{viewer: v, actions: a, listener: l, key: rand.Text(), codes: map[string]time.Time{}}, nil
 }
 
 // CastURL returns an address that opens the casting page once.
-func (s *Server) CastURL() string {
+func (s *Server) CastURL() string { return s.url("/") }
+
+// PairURL returns an address that opens the pairing page once.
+func (s *Server) PairURL() string { return s.url("/pair") }
+
+func (s *Server) url(path string) string {
 	code := rand.Text()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -69,7 +84,7 @@ func (s *Server) CastURL() string {
 		}
 	}
 	s.codes[code] = time.Now().Add(codeLives)
-	return "http://" + s.listener.Addr().String() + "/#" + code
+	return "http://" + s.listener.Addr().String() + path + "#" + code
 }
 
 func (s *Server) redeem(code string) bool {
@@ -110,10 +125,18 @@ func (s *Server) handler() http.Handler {
 		})
 	}
 	asset("/{$}", "cast.html", "text/html; charset=utf-8")
+	asset("/pair", "pair.html", "text/html; charset=utf-8")
 	asset("/cast.css", "cast.css", "text/css; charset=utf-8")
 	asset("/cast.js", "cast.js", "text/javascript; charset=utf-8")
+	asset("/key.js", "key.js", "text/javascript; charset=utf-8")
+	asset("/pair.css", "pair.css", "text/css; charset=utf-8")
+	asset("/pair.js", "pair.js", "text/javascript; charset=utf-8")
 	mux.HandleFunc("POST /key", s.giveKey)
-	mux.HandleFunc("GET /frame", s.frame)
+	mux.HandleFunc("GET /frame", s.private(s.frame))
+	mux.HandleFunc("GET /pair/status", s.private(s.pairStatus))
+	mux.HandleFunc("POST /pair/start", s.private(func(http.ResponseWriter, *http.Request) { s.actions.PairAgain() }))
+	mux.HandleFunc("POST /pair/pin", s.private(s.enterPIN))
+	mux.HandleFunc("POST /cast/start", s.private(func(http.ResponseWriter, *http.Request) { s.actions.CastHere() }))
 
 	host := s.listener.Addr().String()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -142,11 +165,39 @@ func (s *Server) giveKey(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"key": s.key})
 }
 
-func (s *Server) frame(w http.ResponseWriter, r *http.Request) {
-	if subtle.ConstantTimeCompare([]byte(r.Header.Get(KeyHeader)), []byte(s.key)) != 1 {
-		http.Error(w, "wrong key", http.StatusForbidden)
+// private lets only requests with the key through.
+func (s *Server) private(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if subtle.ConstantTimeCompare([]byte(r.Header.Get(KeyHeader)), []byte(s.key)) != 1 {
+			http.Error(w, "wrong key", http.StatusForbidden)
+			return
+		}
+		h(w, r)
+	}
+}
+
+func (s *Server) pairStatus(w http.ResponseWriter, r *http.Request) {
+	after, err := strconv.Atoi(r.FormValue("after"))
+	if err != nil {
+		http.Error(w, "bad status number", http.StatusBadRequest)
 		return
 	}
+	ctx, cancel := context.WithTimeout(r.Context(), longPoll)
+	defer cancel()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(s.actions.WaitPairing(ctx, after))
+}
+
+func (s *Server) enterPIN(w http.ResponseWriter, r *http.Request) {
+	pin, err := io.ReadAll(io.LimitReader(r.Body, 100))
+	if err != nil {
+		http.Error(w, "bad PIN", http.StatusBadRequest)
+		return
+	}
+	s.actions.EnterPIN(string(pin))
+}
+
+func (s *Server) frame(w http.ResponseWriter, r *http.Request) {
 	after, err := strconv.Atoi(r.FormValue("after"))
 	if err != nil {
 		http.Error(w, "bad picture number", http.StatusBadRequest)

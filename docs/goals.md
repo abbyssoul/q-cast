@@ -17,7 +17,8 @@ casting, sending files, fetching files and backing up.
 
 ## Goals
 
-1. **Convenience first.** Everyday tasks take a click or two, with no terminal or manual.
+1. **Convenience first.** Everyday tasks take a click or two, with no terminal or manual. They can
+   be started from whichever device is in the user's hands.
 2. **Always clear what is happening.** The icon shows whether a tablet is plugged in,
    connected, casting or copying. Problems are explained with a next step.
 3. **Notes are never lost.** Nothing is overwritten or deleted without the user asking.

@@ -2,6 +2,10 @@
 """Helpers for testing q-cast on a real desktop and tablet. For developers only.
 
   hwtest.py start         build and start q-cast; page addresses go to a file, not a browser
+  hwtest.py start new     the same as a new user: existing pairings and settings aren't seen,
+                          and what q-cast saves goes to a temporary folder
+  hwtest.py start browser the same as "start", but pages open in the browser
+  hwtest.py start new browser
   hwtest.py menu          print the top-bar menu
   hwtest.py click LABEL   click a menu item
   hwtest.py url           print the newest page address (its code works once)
@@ -13,6 +17,7 @@
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -53,7 +58,7 @@ def items():
     return out
 
 
-def start():
+def start(*options):
     if pid():
         sys.exit("q-cast is already running")
     WORK.mkdir(mode=0o700, exist_ok=True)
@@ -64,9 +69,24 @@ def start():
     opener.write_text(f'#!/bin/sh\necho "$1" > "{WORK}/url"\n')
     opener.chmod(0o755)
     (WORK / "url").unlink(missing_ok=True)
+    env = dict(os.environ)
+    if "browser" not in options:
+        env["PATH"] = f"{opener.parent}:{env['PATH']}"
+    if "new" in options:
+        # Only for q-cast: a browser started by it would otherwise lose its profile.
+        config = WORK / "config"
+        shutil.rmtree(config, ignore_errors=True)
+        config.mkdir(mode=0o700)
+        real = shutil.which("xdg-open", path=env["PATH"])
+        wrapper = WORK / "new" / "xdg-open"
+        wrapper.parent.mkdir(exist_ok=True)
+        wrapper.write_text(f'#!/bin/sh\nunset XDG_CONFIG_HOME\nexec "{real}" "$1"\n')
+        wrapper.chmod(0o755)
+        env |= {"XDG_CONFIG_HOME": str(config), "PATH": f"{wrapper.parent}:{env['PATH']}"}
+        env.pop("QUADERNO_CONFIG", None)
     with open(WORK / "log", "w") as log:
         subprocess.Popen([WORK / "q-cast", "-debug"], stdout=log, stderr=log, start_new_session=True,
-                         env=os.environ | {"PATH": f"{opener.parent}:{os.environ['PATH']}"})
+                         env=env)
     time.sleep(3)
     menu()
 
@@ -122,8 +142,10 @@ def main():
         watch(float(args[0]) if args else 300)
     elif cmd in ("url", "log") and not args:
         print((WORK / cmd).read_text(), end="")
-    elif cmd in ("start", "menu") and not args:
-        globals()[cmd]()
+    elif cmd == "start" and set(args) <= {"new", "browser"}:
+        start(*args)
+    elif cmd == "menu" and not args:
+        menu()
     elif cmd == "stop" and not args:
         click("Quit")
     else:

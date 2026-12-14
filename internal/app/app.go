@@ -34,6 +34,7 @@ type View struct {
 	Casting  bool   // casting is on, even if the tablet is away for the moment
 	CanCast  bool
 	CanRetry bool // connecting again on request makes sense
+	CanPair  bool // pairing is needed or under way
 	Settings Settings
 }
 
@@ -48,8 +49,9 @@ type Session interface {
 // UserError is a problem that only the user can solve, so trying again by itself
 // is pointless. Its text says what to do.
 type UserError struct {
-	Text string
-	Err  error
+	Text     string
+	Err      error
+	Unpaired bool // pairing solves it
 }
 
 func (e *UserError) Error() string { return e.Text }
@@ -62,14 +64,20 @@ type Deps struct {
 	Find func() (id string, ok bool)
 	// Connect opens a session. It may take many seconds.
 	Connect func(context.Context) (Session, error)
+	// Pair makes the tablet show a PIN, asks for it, and stores the pairing.
+	Pair func(ctx context.Context, askPIN func(context.Context) (string, error)) error
+	// Paired reports whether there is a pairing. The tablet may still refuse it.
+	Paired func() bool
 	// Events says that Find may have a new answer. May be nil.
 	Events <-chan struct{}
 
-	Show     func(View) // called when the view changes
-	Plugged  func()     // tell the user that a tablet was plugged in
-	Removed  func()     // that message is out of date
-	OpenPage func()     // open the casting page
-	Save     func(Settings) error
+	Show        func(View)        // called when the view changes
+	Plugged     func(paired bool) // tell the user that a tablet was plugged in
+	Refused     func()            // tell the user that the tablet has to be paired again
+	Removed     func()            // those messages are out of date
+	OpenPage    func()            // open the casting page
+	OpenPairing func()            // open the pairing page
+	Save        func(Settings) error
 }
 
 // Timing can be shortened in tests.
@@ -79,12 +87,14 @@ type Timing struct {
 	Battery    time.Duration // read the battery level, which also checks the link
 	RetryFirst time.Duration
 	RetryMax   time.Duration
+	PIN        time.Duration // how long to wait for the PIN
 }
 
 // DefaultTiming suits a real tablet: changing mode takes it about a second.
 var DefaultTiming = Timing{
 	Poll: 5 * time.Second, Grace: 2500 * time.Millisecond, Battery: time.Minute,
 	RetryFirst: 2 * time.Second, RetryMax: 30 * time.Second,
+	PIN: 2 * time.Minute, // the tablet closes the PIN after 115 to 130 s
 }
 
 // App holds the state. All fields below "owned by Run" are touched only by the
@@ -93,6 +103,8 @@ type App struct {
 	deps   Deps
 	timing Timing
 	Caster *cast.Caster
+	page   pairPage
+	work   sync.WaitGroup // what Run waits for at the end
 	do     chan func()
 	done   chan struct{}
 
@@ -109,6 +121,9 @@ type App struct {
 	casting   bool
 	battery   int // -1 while unknown
 	batteryAt time.Time
+	offerPair bool                    // say so if the tablet refuses the pairing
+	pairing   context.CancelCauseFunc // set while pairing
+	pairID    string                  // ID of the tablet that shows a PIN
 	shown     *View
 
 	// Shared with the casting goroutine.
@@ -122,6 +137,8 @@ func New(d Deps, s Settings, t Timing) *App {
 	a := &App{deps: d, settings: s, timing: t, battery: -1,
 		do: make(chan func()), done: make(chan struct{})}
 	a.Caster = cast.New(a.picture)
+	a.page.changed = make(chan struct{})
+	a.page.now = PairStatus{Seq: 1, Step: PairIdle}
 	return a
 }
 
@@ -133,17 +150,33 @@ func (a *App) post(f func()) {
 	}
 }
 
-// StartCasting turns casting on and opens the page.
+// StartCasting turns casting on and opens the page. If the tablet isn't paired, it
+// opens the pairing page instead, which leads on to casting.
 func (a *App) StartCasting() {
 	a.post(func() {
-		if !a.plugged {
-			return // for instance from an old notification
+		if a.pairing != nil || a.needsPairing() {
+			if a.pair() {
+				a.deps.OpenPairing()
+			}
+			return
 		}
-		a.casting = true
-		a.Caster.Start()
-		a.connect()
-		a.deps.OpenPage()
+		if a.startCasting() {
+			a.deps.OpenPage()
+		}
 	})
+}
+
+// CastHere turns casting on for a page that is open already.
+func (a *App) CastHere() { a.post(func() { a.startCasting() }) }
+
+func (a *App) startCasting() bool {
+	if !a.plugged {
+		return false // for instance from an old notification
+	}
+	a.casting = true
+	a.Caster.Start()
+	a.connect()
+	return true
 }
 
 // StopCasting turns casting off.
@@ -185,9 +218,8 @@ func (a *App) Run(ctx context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	a.ctx = ctx
-	var wg sync.WaitGroup
-	wg.Go(func() { a.Caster.Run(ctx) })
-	defer wg.Wait()
+	a.work.Go(func() { a.Caster.Run(ctx) })
+	defer a.work.Wait()
 	defer a.drop("q-cast is closing.")
 	defer cancel()
 
@@ -240,6 +272,9 @@ func (a *App) look(first bool) {
 		return
 	}
 	a.goneSince = time.Time{}
+	if a.pairing != nil && a.pairID != "" && id != a.pairID {
+		a.pairing(errPairUnplugged)
+	}
 	if a.hasSession() && id != a.id {
 		a.drop("The tablet was plugged in again. Connecting...")
 		a.failure, a.failures = nil, 0
@@ -251,10 +286,15 @@ func (a *App) look(first bool) {
 		slog.Debug("plugged in")
 		a.plugged = true
 		a.setMissing("Connecting to the tablet...")
-		if !first && a.settings.Notify {
-			a.deps.Plugged()
+		paired := a.deps.Paired()
+		tell := !first && a.settings.Notify
+		if tell {
+			a.deps.Plugged(paired)
 		}
-		if a.settings.AutoConnect || a.casting {
+		a.offerPair = tell && paired
+		// Without a pairing this doesn't reach the tablet. It only finds out that
+		// the pairing is missing.
+		if a.settings.AutoConnect || a.casting || !paired {
 			a.connect()
 		}
 		return
@@ -273,6 +313,9 @@ func (a *App) unplug() {
 		a.cancel()
 		a.cancel = nil
 	}
+	if a.pairing != nil {
+		a.pairing(errPairUnplugged)
+	}
 	a.plugged, a.goneSince = false, time.Time{}
 	a.failure, a.failures, a.retryAt = nil, 0, time.Time{}
 	a.drop("The tablet is unplugged. Plug it in to carry on.")
@@ -281,7 +324,7 @@ func (a *App) unplug() {
 
 // connect starts connecting, unless that is done or under way.
 func (a *App) connect() {
-	if !a.plugged || a.cancel != nil || a.hasSession() {
+	if !a.plugged || a.cancel != nil || a.pairing != nil || a.hasSession() {
 		return
 	}
 	a.retryAt = time.Time{}
@@ -340,6 +383,10 @@ func (a *App) fail(err error) {
 	var ue *UserError
 	if errors.As(err, &ue) {
 		a.setMissing(ue.Text)
+		if ue.Unpaired && a.offerPair {
+			a.offerPair = false // once per plug-in
+			a.deps.Refused()
+		}
 		return
 	}
 	a.setMissing("The tablet doesn't answer. Wake it, or plug it in again.")
@@ -446,10 +493,13 @@ func (a *App) show() {
 		if a.battery >= 0 {
 			v.Status += fmt.Sprintf(", battery %d%%", a.battery)
 		}
+	case a.pairing != nil:
+		v.State, v.Status, v.CanPair = Connecting, "Pairing. Type the PIN in your browser.", true
 	case a.cancel != nil:
 		v.State, v.Status = Connecting, "Connecting to the tablet..."
 	case errors.As(a.failure, &ue):
 		v.State, v.Status, v.CanRetry = Problem, ue.Text, true
+		v.CanPair = ue.Unpaired
 	case a.failure != nil:
 		v.State, v.Status, v.CanRetry = Problem, "The tablet doesn't answer. Trying again...", true
 	default:

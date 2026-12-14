@@ -1,22 +1,8 @@
 "use strict";
-const $ = id => document.getElementById(id);
 const img = $("screen");
-const pause = ms => new Promise(done => setTimeout(done, ms));
 let seq = 0, turn = 0, shown = null;
 
 const say = text => { $("message").textContent = text; };
-
-// The address holds a code that works once. Trade it for the key, and keep the
-// key for this tab so that reloading the page works.
-async function getKey() {
-  const code = location.hash.slice(1);
-  if (code) {
-    history.replaceState(null, "", "/");
-    const answer = await fetch("/key", { method: "POST", body: code });
-    if (answer.ok) sessionStorage.setItem("key", (await answer.json()).key);
-  }
-  return sessionStorage.getItem("key");
-}
 
 function fit() {
   if (!img.naturalWidth) return;
@@ -43,7 +29,7 @@ async function watch(key) {
   for (;;) {
     let answer;
     try {
-      answer = await fetch("/frame?after=" + seq, { headers: { "X-Qcast-Key": key } });
+      answer = await ask(key, "/frame?after=" + seq);
       if (answer.status === 200) {
         await show(await answer.blob());
         seq = +answer.headers.get("X-Seq");
@@ -51,7 +37,7 @@ async function watch(key) {
         continue;
       }
     } catch {
-      say("q-cast isn't running any more.");
+      say(GONE);
       await pause(2000);
       continue;
     }
@@ -61,7 +47,7 @@ async function watch(key) {
       img.hidden = true;
       return say("Casting has stopped. Start it again from the top bar.");
     } else if (answer.status === 403) {
-      return say("Open this page from q-cast in the top bar.");
+      return say(NO_KEY);
     } else {
       say(await answer.text());
       await pause(1000);
@@ -81,5 +67,4 @@ $("save").onclick = () => {
 };
 addEventListener("resize", fit);
 
-getKey().then(key => key ? watch(key) : say("Open this page from q-cast in the top bar."),
-              () => say("q-cast isn't running any more."));
+getKey().then(key => key ? watch(key) : say(NO_KEY), () => say(GONE));

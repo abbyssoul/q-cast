@@ -16,6 +16,7 @@ type Actions interface {
 	StopCasting()
 	ShowPage()
 	Retry()
+	Pair()
 	Change(func(*app.Settings))
 }
 
@@ -28,7 +29,7 @@ type Tray struct {
 }
 
 type items struct {
-	status, cast, page, retry, auto, notify, quit *systray.MenuItem
+	status, pair, cast, page, retry, auto, notify, quit *systray.MenuItem
 }
 
 // NewTray returns a tray that isn't visible yet.
@@ -57,6 +58,7 @@ func (t *Tray) draw() {
 	systray.SetIcon(t.icons[v.State])
 	systray.SetTooltip("q-cast: " + v.Status)
 	m.status.SetTitle(v.Status)
+	visible(m.pair, v.CanPair)
 	if v.Casting {
 		m.cast.SetTitle("Stop casting")
 	} else {
@@ -102,6 +104,7 @@ func (t *Tray) Run(a Actions, stop <-chan struct{}) {
 		m.status = systray.AddMenuItem("Looking for a tablet...", "")
 		m.status.Disable()
 		systray.AddSeparator()
+		m.pair = systray.AddMenuItem("Pair the tablet", "")
 		m.cast = systray.AddMenuItem("Start casting", "")
 		m.page = systray.AddMenuItem("Show the casting page", "")
 		m.retry = systray.AddMenuItem("Try again", "")
@@ -142,6 +145,8 @@ func (t *Tray) handle(m *items, a Actions, stop <-chan struct{}) {
 			} else {
 				a.StartCasting()
 			}
+		case <-m.pair.ClickedCh:
+			a.Pair()
 		case <-m.page.ClickedCh:
 			a.ShowPage()
 		case <-m.retry.ClickedCh:
