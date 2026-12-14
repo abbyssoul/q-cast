@@ -1,0 +1,67 @@
+# Quaderno A5 (Gen 2) on Linux
+
+**q-cast**, a top-bar app for using Quaderno tablets on Linux, is being developed in Go:
+[goals](docs/goals.md), [user stories](docs/user-stories/README.md) and
+[implementation plan](docs/implementation-plan.md).
+
+Until then, this is how to use the tablet with the tools that work today.
+
+Device: FMVDP51, firmware 2.2.09.11030FP, USB ID 04c5:1656.
+
+## Files with no extra software (MTP)
+
+The tablet's library is never visible over MTP. Only three exchange folders are,
+and each needs a step on the tablet. Don't rename or delete the folders.
+
+**Computer to tablet**
+
+1. Copy PDFs into `Internal shared storage/Import`.
+2. With the cable still connected, press Home until it clicks, choose browse by
+   folder, and open the destination folder.
+3. Tap the add icon at the top right and confirm. The tablet then empties `Import`.
+
+**Tablet to computer**
+
+1. Tap `...` next to a document or folder, then the export command, and confirm.
+2. Plug in and copy the files from `Export`.
+
+Source: [Fujitsu's guide](https://www.fmworld.net/digital-paper/support/download/pdf/B6FK5131.pdf), pages 63-64 (Japanese).
+
+## Firmware
+
+Over Wi-Fi, on the tablet: Home, then software update (guide page 77). No computer needed.
+
+## Full access: [sarraga/quaderno](https://github.com/sarraga/quaderno)
+
+Source reviewed at commit `a1dcc9f`. Installed in `.venv`, and paired and
+tested over USB on this tablet (2026-12-14): list, upload, download, delete, screenshot.
+
+    uv venv --python 3.13 .venv
+    uv pip install --python .venv/bin/python "quaderno @ git+https://github.com/sarraga/quaderno@a1dcc9f"
+    .venv/bin/quaderno pair                  # PIN appears on the tablet
+    .venv/bin/quaderno ls -R
+    .venv/bin/quaderno put paper.pdf -d Received     # an existing folder
+    .venv/bin/quaderno sync ~/Quaderno       # one way: tablet to computer
+
+This adds a network link over USB until the cable is replugged. The MTP folders disappear for a
+moment during the change, then keep working.
+Use `--wifi` before the command to go over Wi-Fi (untested: not found on the network tried).
+
+**One-time setup, needed for a stable USB link.** Without it NetworkManager waits for
+DHCP, which the tablet doesn't offer, and drops the link after a few minutes. Run
+this (it uses sudo), then replug the cable:
+
+    .venv/bin/quaderno linux-setup | sh
+
+It installs `/etc/udev/rules.d/60-quaderno.rules` and
+`/etc/NetworkManager/system-connections/quaderno.nmconnection`; delete both to undo.
+
+## Casting: `quadcast.py`
+
+    .venv/bin/python quadcast.py             # or --wifi
+    python3 quadcast.py --demo               # test picture, no tablet
+
+Opens the tablet's screen in a browser tab. It polls screenshots: about 0.3 s each over USB,
+and about 2 updates a second while drawing. The page is served to this computer only.
+
+Tests: `python3 -m unittest test_quadcast`

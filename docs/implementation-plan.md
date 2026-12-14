@@ -1,0 +1,189 @@
+# Implementation plan: q-cast
+
+How the [goals](goals.md) and [user stories](user-stories/README.md) get built.
+
+## What we know about the tablet
+
+Measured on a Quaderno A5 Gen 2 (FMVDP51), firmware 2.2.09.11030FP, over USB.
+
+| Fact | Effect on the design |
+|---|---|
+| A new login ends the previous one | One part of the app owns the login, and everything else goes through it |
+| A screenshot takes about 293 ms to prepare and 12 ms to transfer | Casting can't get faster. Request one at a time |
+| The tablet sends no change events that we know of | Find changes by listing: 255 items take 0.37 s |
+| Documents have a revision but no checksum | Compare revisions to find changed documents |
+| It starts in serial mode (`04c5:1656`) and is switched to network mode (`04c5:1657`). The file transfer folders work in both | Connect on plug-in ([story 09](user-stories/09-keep-usb-file-mode.md)) |
+| Changing mode looks like unplugging and plugging in again | Treat both as one plug-in, so the user gets one notification |
+| It doesn't hand out network addresses | Needs a NetworkManager profile, or the link drops after a few minutes |
+| TLS 1.2 with a self-signed 2048-bit certificate | Go's standard library connects. Accept only the certificate saved at pairing |
+
+## Design
+
+One Go program, running as the logged-in user. It has no root parts: the package installs
+the two system files it needs.
+
+```
+ top-bar menu    notifications    local web page (cast, files, PIN)
+       \               |                /
+        +-------- app state ----------+
+                       |
+        casting     transfers     backup
+                \      |      /
+                one tablet session  ---  tablet (HTTPS over USB)
+                       |
+                plug-in detection (udev)
+```
+
+| Package | Job |
+|---|---|
+| `internal/usb` | Detect plug and unplug, switch the tablet to network mode, find its address |
+| `internal/tablet` | Pairing, login and API calls. The only code that talks to the tablet |
+| `internal/cast` | Take screenshots while someone is watching |
+| `internal/files` | Upload, download and backup |
+| `internal/app` | Current state, settings, and what each action does |
+| `internal/desktop` | Top-bar icon, notifications, file picker |
+| `internal/web` | Pages for casting, browsing files and typing the PIN |
+
+`usb`, `tablet`, `cast` and `files` must not depend on `desktop`. That keeps
+[headless casting](user-stories/13-headless-casting.md) possible.
+
+### Choices
+
+- **Top-bar icon:** `fyne.io/systray`. Needs no C dependencies. Checked in M0.
+- **Windows:** a top-bar menu can't show a picture, a file list or a PIN box. Those open as a
+  local page in the browser, as the Python viewer does. This avoids a large UI toolkit.
+- **File and folder pickers, notifications, start at login:** the desktop's own services, over D-Bus.
+- **Plug-in detection:** udev events, which an ordinary user can receive. The app also looks
+  once at start and after the computer wakes.
+
+### Protecting the user
+
+- The local pages listen on this computer only, and need a random key that changes at every
+  start. The Python viewer lacks this key, so other users of the same computer can open it.
+- Requests that change anything must also come from the app's own page.
+- Pairing keys are readable only by the user, and never written to logs. Neither are
+  document names or the tablet's serial number.
+- Downloads go to a temporary file first and are moved into place when complete.
+- File names from the tablet are checked, so they can't point outside the chosen folder.
+
+## Milestones
+
+Each ends with something that works on the real tablet.
+
+### M0. Check the risky parts (done 2026-12-14)
+
+Small throwaway programs, in [`spikes/m0`](../spikes/m0). Run on Ubuntu 25.10 with GNOME 49
+on Wayland, with the tablet over USB.
+
+- [x] Icon with a menu that changes while running, on Ubuntu's GNOME
+- [x] Notification with buttons that report clicks
+- [x] Desktop file picker opened from Go
+- [x] Log in with the existing pairing and fetch screenshots: login 62 ms, then 250-300 ms each
+- [x] Plug-in and unplug events, including the USB mode change, without special permissions
+- [x] Can the tablet return to file transfer mode without replugging? It doesn't need to: the
+      folders work in network mode. A software USB reset doesn't change the mode.
+
+Plugging in to the tenth screenshot took 7.8 s, so the first comes after about 5 s. Connecting on
+plug-in hides most of that wait. These checks need repeating on Ubuntu 26.10.
+
+### M1. Cast from the top bar
+
+Stories [01](user-stories/01-see-tablet-status.md),
+[02](user-stories/02-plug-in-notification.md),
+[04](user-stories/04-cast-screen.md),
+[09](user-stories/09-keep-usb-file-mode.md)
+
+- [ ] `usb` and `tablet` (login, screenshot, battery), using the existing pairing
+- [ ] A fake tablet for automated tests, covering expired logins and lost connections
+- [ ] `cast`, with the existing viewer page
+- [ ] Icon, menu and notification
+
+### M2. Installable: release 0.1
+
+Stories [03](user-stories/03-pair-tablet.md), [08](user-stories/08-install-package.md)
+
+- [ ] Pairing with the PIN
+- [ ] Deb package with the udev rule, NetworkManager profile, icon and app entry
+- [ ] Tested on a clean install of each supported Ubuntu release
+- [ ] Source on GitHub with automated tests, and the first PPA upload
+
+Packaging comes this early because it replaces the manual setup step, which nobody else
+should have to do.
+
+### M3. Files: release 0.2
+
+Stories [05](user-stories/05-upload-files.md), [06](user-stories/06-download-file.md)
+
+- [ ] Browse, search and download
+- [ ] Upload with folder choice and name conflicts
+
+### M4. Backup: release 0.3
+
+Story [07](user-stories/07-back-up-tablet.md)
+
+- [ ] Backup with a record of what was copied
+- [ ] Tests for moves, renames, deletions, edited files and interruptions
+
+### M5. Release 1.0
+
+Story [10](user-stories/10-run-in-background.md)
+
+- [ ] Start at login, sleep and wake, single copy
+- [ ] Check the targets in the [goals](goals.md#success-for-10)
+- [ ] User documentation
+
+### After 1.0
+
+[Wi-Fi](user-stories/12-use-over-wifi.md), [two-way sync](user-stories/11-two-way-sync.md),
+[headless casting](user-stories/13-headless-casting.md),
+[other tablets](user-stories/14-other-tablets.md), snap. Wi-Fi can be tried earlier, as soon as
+tablet and computer share a home network.
+
+## Testing
+
+- **Automated:** everything except the desktop parts runs against the fake tablet.
+- **On the tablet:** a checklist per release. Tests that write use only files they created,
+  in a folder of their own.
+- **Reference:** the Python tools stay until M4, to compare results. Don't run them while the
+  app is connected, since each would log the other out.
+
+## Distribution
+
+**A PPA holds deb packages only.** Snaps are published separately, through the Snap Store.
+
+### Deb through a PPA (first)
+
+- Releases: Ubuntu 24.04, 26.04 and 26.10. All three offer Go 1.26, so the project uses that version.
+- Not 25.10: it is out of support, and Launchpad takes uploads only for supported releases.
+- Launchpad builds have no internet access, so source uploads include the Go dependencies,
+  with their licences listed.
+- The package installs the udev rule and NetworkManager profile under `/usr/lib`. On a computer
+  where `quaderno linux-setup` was run, remove its two files from `/etc`, as they take priority.
+
+### Snap (after 1.0)
+
+A poor fit for now:
+
+- The tablet's serial port and USB access aren't granted automatically. Users would have to run
+  a command, or the store would have to approve an exception.
+- A USB permission rule may still have to be installed by hand, which is what the package is
+  meant to avoid.
+- The looser "classic" mode needs manual approval, and serial port access alone has been turned
+  down as a reason.
+
+## Risks
+
+| Risk | Response |
+|---|---|
+| Firmware update changes the undocumented protocol | Show a clear message, and list tested versions |
+| Desktop without top-bar icons, such as GNOME outside Ubuntu | Say which extension is needed; the app also opens from the app list |
+| Notes lost through a bug | Nothing in 1.0 replaces or deletes documents on the tablet |
+| Only one tablet to test with | Claim support only for tested models |
+
+## Open decisions
+
+1. **Licence.** Needed before porting code in M1. Porting from `sarraga/quaderno` requires
+   GPL-3. `dpt-rp1-py` is MIT, so working from that alone leaves the choice open, but it lacks
+   some Gen 2 USB details. Suggested: GPL-3.
+2. **Name.** Working name: **q-cast**. It isn't tied to one tablet brand, and on 2026-12-14 no snap
+   or Ubuntu source package used it. Final once 0.1 is published.
