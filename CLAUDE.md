@@ -67,7 +67,8 @@ folders don't work alongside the network link (they do), and that GPL-3 was unav
 
 ## Process
 
-- One milestone at a time, in the order of the plan. Try the risky parts first in `spikes/`.
+- One milestone at a time, in the order of the plan. Try the risky parts first with small
+  throwaway programs. Record the results in the plan and don't keep the programs.
 - A milestone is done when it has worked on the real tablet, its story criteria are ticked or explained,
   and the plan says what was measured and what is left.
 - The user commits and pushes. Don't commit unless asked. Mention new files, since `git commit -a` skips them.

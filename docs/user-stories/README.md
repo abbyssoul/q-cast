@@ -18,8 +18,8 @@ What the app should do, from the user's side. See the [goals](../goals.md) for w
 | [09. Keep the tablet's own file transfer usable](09-keep-usb-file-mode.md) | M1 | Suggested, to be confirmed |
 | [10. Have it ready at login](10-run-in-background.md) | M5 | Suggested, to be confirmed |
 | [12. Use it over Wi-Fi](12-use-over-wifi.md) | Wi-Fi, after M2 | Requested |
-| [15. Send a document to the computer from the tablet](15-send-from-tablet.md) | From the tablet, after M3 | Requested |
-| [16. Start casting from the tablet](16-cast-from-tablet.md) | From the tablet, after M3 | Requested |
+| [15. Send a document to the computer from the tablet](15-send-from-tablet.md) | Send from the tablet, after M3 | Requested |
+| [16. Start casting from the tablet](16-cast-from-tablet.md) | Cast from the tablet, after Wi-Fi | Requested |
 
 ## Later
 

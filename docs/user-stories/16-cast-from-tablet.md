@@ -1,6 +1,6 @@
 # 16. Start casting from the tablet
 
-**Release:** 1.0 | **Milestone:** From the tablet, after M3 | **Origin:** Requested
+**Release:** 1.0 | **Milestone:** Cast from the tablet, after Wi-Fi | **Origin:** Requested
 
 As a user with the tablet in my hands, I want to tap "Start casting" there, so that my drawing appears
 on the computer without my touching it.

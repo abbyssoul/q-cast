@@ -78,7 +78,7 @@ Each ends with something that works on the real tablet.
 
 ### M0. Check the risky parts (done 2026-12-14)
 
-Small throwaway programs, in [`spikes/m0`](../spikes/m0). Run on Ubuntu 25.10 with GNOME 49
+Small throwaway programs, since deleted: see `spikes/m0` in commit `6bcde2b`. Run on Ubuntu 25.10 with GNOME 49
 on Wayland, with the tablet over USB.
 
 - [x] Icon with a menu that changes while running, on Ubuntu's GNOME
@@ -137,19 +137,12 @@ over a home network. Pairing, login and casting stay the same. What is missing:
 - [ ] Show a tablet that is available without being plugged in
 - [ ] Decide when to connect, so that the tablet can sleep and its battery lasts
 - [ ] Measure speed over Wi-Fi
-- [x] Try document actions on the tablet: they work ([results](#from-the-tablet-after-m3))
+- [x] Try document actions on the tablet: they work ([results](#cast-from-the-tablet-after-wi-fi-before-m3))
 
-### M3. Files: release 0.2
+### Cast from the tablet (after Wi-Fi, before M3)
 
-Stories [05](user-stories/05-upload-files.md), [06](user-stories/06-download-file.md)
-
-- [ ] Browse, search and download
-- [ ] Upload with folder choice and name conflicts
-
-### From the tablet (after M3)
-
-Stories [15](user-stories/15-send-from-tablet.md), [16](user-stories/16-cast-from-tablet.md). They need
-Wi-Fi, and 15 needs the downloads from M3.
+Story [16](user-stories/16-cast-from-tablet.md). Also the groundwork for sending documents from the tablet
+([story 15](user-stories/15-send-from-tablet.md)), which follows after M3.
 
 The tablet's API can attach **actions** to a document (`PUT /documents/{id}/attribute`). Each adds an
 entry to that document's menu. Tapping it makes the tablet request a web address, and it can show a
@@ -176,7 +169,8 @@ To build:
 
 - [ ] Add the entries to documents, including new ones and copies, and remove them when turned off
 - [ ] Rewrite them when the computer's number changes
-- [ ] Receive the requests and act on them
+- [ ] Receive the requests, and start casting
+- [ ] A setting to turn it on and off
 
 Design rules:
 
@@ -185,10 +179,26 @@ Design rules:
 - The receiving port is separate from the local pages, is open to the network only while this feature
   is on, and can do nothing but these actions.
 - Each address has a secret, so that other devices can't ring. The tablet accepts only plain HTTP, so
-  someone listening on the network could copy it. The worst they could do must stay harmless: open the casting page on the
-  user's own computer, or save a document again.
+  someone listening on the network could copy it. The worst they could do must stay harmless: open
+  the casting page on the user's own computer, or save a document again.
 - Adding an entry changes a document's attributes on the tablet, so the user is asked first, and
   attributes set by someone else are left alone.
+
+### M3. Files: release 0.2
+
+Stories [05](user-stories/05-upload-files.md), [06](user-stories/06-download-file.md)
+
+- [ ] Browse, search and download
+- [ ] Upload with folder choice and name conflicts. M0 has a working example of the desktop's file
+      picker: `git show 6bcde2b:spikes/m0/desktop.go`
+
+### Send from the tablet (after M3)
+
+Story [15](user-stories/15-send-from-tablet.md). Uses the [groundwork](#cast-from-the-tablet-after-wi-fi-before-m3)
+from casting and the downloads from M3.
+
+- [ ] A second menu entry, which downloads the document to the chosen folder
+- [ ] A notification that opens the file or its folder
 
 ### M4. Backup: release 0.3
 

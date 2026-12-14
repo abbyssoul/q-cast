@@ -1,6 +1,6 @@
 # 15. Send a document to the computer from the tablet
 
-**Release:** 1.0 | **Milestone:** From the tablet, after M3 | **Origin:** Requested
+**Release:** 1.0 | **Milestone:** Send from the tablet, after M3 | **Origin:** Requested
 
 As a user who has just finished writing on the tablet, I want to tap "Send to my computer" there, so
 that the document is saved on my computer without my going to it.
@@ -18,7 +18,7 @@ that the document is saved on my computer without my going to it.
 ## Notes
 
 - Builds on document actions, described in the
-  [implementation plan](../implementation-plan.md#from-the-tablet-after-m3). Tried on the tablet, and works
+  [implementation plan](../implementation-plan.md#cast-from-the-tablet-after-wi-fi-before-m3). Tried on the tablet, and works
   over Wi-Fi.
 - The entry is under `...`, page 2, **Communication**. Where it appears can't be chosen.
 - If the computer is out of reach, the tablet shows its own error message, not ours.
