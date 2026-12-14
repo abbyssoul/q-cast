@@ -1,0 +1,142 @@
+package desktop
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os/exec"
+	"sync"
+	"time"
+
+	"github.com/godbus/dbus/v5"
+)
+
+const (
+	busName    = "io.github.abbyssoul.QCast"
+	trayHost   = "org.kde.StatusNotifierWatcher"
+	notifyName = "org.freedesktop.Notifications"
+	notifyPath = "/org/freedesktop/Notifications"
+)
+
+// ErrRunning means another copy of the app is running for this user.
+var ErrRunning = errors.New("q-cast is already running: look for its icon in the top bar")
+
+// Bus is the connection to the user's desktop session.
+type Bus struct {
+	conn *dbus.Conn
+
+	mu      sync.Mutex
+	current uint32 // notification on screen, 0 if none
+	onCast  func()
+}
+
+// Connect joins the desktop session. Only one copy of the app can do so.
+func Connect() (*Bus, error) {
+	conn, err := dbus.ConnectSessionBus()
+	if err != nil {
+		return nil, fmt.Errorf("no desktop session found: %w", err)
+	}
+	reply, err := conn.RequestName(busName, dbus.NameFlagDoNotQueue)
+	if err == nil && reply != dbus.RequestNameReplyPrimaryOwner {
+		err = ErrRunning
+	}
+	if err == nil {
+		err = conn.AddMatchSignal(dbus.WithMatchInterface(notifyName), dbus.WithMatchObjectPath(notifyPath))
+	}
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return &Bus{conn: conn}, nil
+}
+
+// Close leaves the session.
+func (b *Bus) Close() { b.conn.Close() }
+
+// HasTray reports whether the desktop can show top-bar icons.
+func (b *Bus) HasTray() bool {
+	var has bool
+	err := b.conn.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, trayHost).Store(&has)
+	return err == nil && has
+}
+
+// OnCast sets what the notification's button does, and starts listening.
+func (b *Bus) OnCast(f func()) {
+	b.mu.Lock()
+	b.onCast = f
+	b.mu.Unlock()
+	signals := make(chan *dbus.Signal, 16)
+	b.conn.Signal(signals)
+	go func() {
+		for s := range signals {
+			b.handle(s)
+		}
+	}()
+}
+
+func (b *Bus) handle(s *dbus.Signal) {
+	if len(s.Body) < 2 {
+		return
+	}
+	id, _ := s.Body[0].(uint32)
+	b.mu.Lock()
+	ours := id != 0 && id == b.current
+	if ours {
+		b.current = 0
+	}
+	f := b.onCast
+	b.mu.Unlock()
+	if ours && s.Name == notifyName+".ActionInvoked" && s.Body[1] == "cast" {
+		f()
+	}
+}
+
+// Plugged tells the user that a tablet was plugged in.
+func (b *Bus) Plugged() {
+	b.notify("Tablet plugged in", "", "cast", "Start casting")
+}
+
+// Tell shows a plain message.
+func (b *Bus) Tell(title, text string) { b.notify(title, text) }
+
+func (b *Bus) notify(title, text string, actions ...string) {
+	if actions == nil {
+		actions = []string{}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	// The app waits for this, so don't let a stuck desktop hold it up.
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var id uint32
+	err := b.conn.Object(notifyName, notifyPath).CallWithContext(ctx, notifyName+".Notify", 0,
+		"q-cast", b.current, "input-tablet", title, text, actions,
+		map[string]dbus.Variant{}, int32(-1)).Store(&id)
+	if err != nil {
+		slog.Warn("showing a notification", "error", err)
+		return
+	}
+	b.current = id
+}
+
+// Removed takes the notification away: its button has nothing to act on.
+func (b *Bus) Removed() {
+	b.mu.Lock()
+	id := b.current
+	b.current = 0
+	b.mu.Unlock()
+	if id != 0 {
+		b.conn.Object(notifyName, notifyPath).Go(notifyName+".CloseNotification", dbus.FlagNoReplyExpected, nil, id)
+	}
+}
+
+// OpenBrowser opens a page in the user's browser.
+func OpenBrowser(url string) error {
+	cmd := exec.Command("xdg-open", url)
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
+}

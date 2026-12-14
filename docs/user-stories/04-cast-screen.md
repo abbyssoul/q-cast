@@ -7,13 +7,16 @@ As a user, I want to start and stop casting from the top bar, so that I can draw
 ## Done when
 
 - [ ] **Start casting** opens a window or browser tab with the tablet's screen within 5 seconds.
-- [ ] New pen strokes appear in under a second.
-- [ ] The icon shows that casting is on. **Stop casting** ends it, and the page says it has ended.
-- [ ] The picture can be rotated, shown full screen and saved as an image.
-- [ ] If the cable is unplugged, the page says so, and casting resumes when it is back.
+- [x] New pen strokes appear in under a second.
+- [x] The icon shows that casting is on. **Stop casting** ends it, and the page says it has ended.
+- [x] The picture can be rotated, shown full screen and saved as an image.
+- [x] If the cable is unplugged, the page says so, and casting resumes when it is back.
 - [ ] Other users of the computer, other computers and other websites can't see the picture.
 
 ## Notes
 
 - Measured with the Python version over USB: a new picture every 0.44 s while drawing.
+- With the tablet already connected, the page opens at once. Right after plugging in, the tablet
+  needs about 6.6 s before it can send a picture.
+- A sleeping tablet sends a black picture. The page then says that it is asleep.
 - Closing the page also stops the screenshots, to save the tablet's battery.

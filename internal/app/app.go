@@ -1,0 +1,463 @@
+// Package app decides what happens when the tablet comes and goes and when the
+// user asks for something. It knows nothing about the desktop or about USB.
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/abbyssoul/q-cast/internal/cast"
+)
+
+const lostContact = "Lost contact with the tablet. Connecting again..."
+
+// State is what the icon shows.
+type State int
+
+const (
+	Absent     State = iota // no tablet
+	Plugged                 // plugged in, not connected
+	Connecting              // plugged in, connection on its way
+	Connected
+	Casting
+	Problem // plugged in, but something needs the user's attention
+)
+
+// View is everything the desktop needs to show.
+type View struct {
+	State    State
+	Status   string // the state in words
+	Casting  bool   // casting is on, even if the tablet is away for the moment
+	CanCast  bool
+	CanRetry bool // connecting again on request makes sense
+	Settings Settings
+}
+
+// Session is a connection to the tablet. A UserError from it means the connection
+// itself is fine.
+type Session interface {
+	Battery(context.Context) (int, error)
+	Screenshot(context.Context) ([]byte, error)
+	Close()
+}
+
+// UserError is a problem that only the user can solve, so trying again by itself
+// is pointless. Its text says what to do.
+type UserError struct {
+	Text string
+	Err  error
+}
+
+func (e *UserError) Error() string { return e.Text }
+func (e *UserError) Unwrap() error { return e.Err }
+
+// Deps connects the app to the outside.
+type Deps struct {
+	// Find returns an ID that changes when the tablet is plugged in again or
+	// changes mode, and whether there is a tablet at all.
+	Find func() (id string, ok bool)
+	// Connect opens a session. It may take many seconds.
+	Connect func(context.Context) (Session, error)
+	// Events says that Find may have a new answer. May be nil.
+	Events <-chan struct{}
+
+	Show     func(View) // called when the view changes
+	Plugged  func()     // tell the user that a tablet was plugged in
+	Removed  func()     // that message is out of date
+	OpenPage func()     // open the casting page
+	Save     func(Settings) error
+}
+
+// Timing can be shortened in tests.
+type Timing struct {
+	Poll       time.Duration // look for the tablet this often even without events
+	Grace      time.Duration // how long the tablet may vanish while changing mode
+	Battery    time.Duration // read the battery level, which also checks the link
+	RetryFirst time.Duration
+	RetryMax   time.Duration
+}
+
+// DefaultTiming suits a real tablet: changing mode takes it about a second.
+var DefaultTiming = Timing{
+	Poll: 5 * time.Second, Grace: 2500 * time.Millisecond, Battery: time.Minute,
+	RetryFirst: 2 * time.Second, RetryMax: 30 * time.Second,
+}
+
+// App holds the state. All fields below "owned by Run" are touched only by the
+// goroutine running Run. Everything else reaches them through do.
+type App struct {
+	deps   Deps
+	timing Timing
+	Caster *cast.Caster
+	do     chan func()
+	done   chan struct{}
+
+	// Owned by Run.
+	ctx       context.Context
+	settings  Settings
+	plugged   bool
+	id        string // last ID seen
+	goneSince time.Time
+	cancel    context.CancelFunc // set while connecting
+	failure   error
+	failures  int
+	retryAt   time.Time
+	casting   bool
+	battery   int // -1 while unknown
+	batteryAt time.Time
+	shown     *View
+
+	// Shared with the casting goroutine.
+	mu      sync.Mutex
+	session Session
+	missing string // why there is no session, for the casting page
+}
+
+// New returns an App. Nothing happens until Run.
+func New(d Deps, s Settings, t Timing) *App {
+	a := &App{deps: d, settings: s, timing: t, battery: -1,
+		do: make(chan func()), done: make(chan struct{})}
+	a.Caster = cast.New(a.picture)
+	return a
+}
+
+// post runs f on Run's goroutine, or drops it if the app has ended.
+func (a *App) post(f func()) {
+	select {
+	case a.do <- f:
+	case <-a.done:
+	}
+}
+
+// StartCasting turns casting on and opens the page.
+func (a *App) StartCasting() {
+	a.post(func() {
+		if !a.plugged {
+			return // for instance from an old notification
+		}
+		a.casting = true
+		a.Caster.Start()
+		a.connect()
+		a.deps.OpenPage()
+	})
+}
+
+// StopCasting turns casting off.
+func (a *App) StopCasting() {
+	a.post(func() {
+		a.casting = false
+		a.Caster.Stop()
+	})
+}
+
+// Retry connects again now.
+func (a *App) Retry() { a.post(a.connect) }
+
+// ShowPage opens the casting page again, in case it was closed.
+func (a *App) ShowPage() {
+	a.post(func() {
+		if a.casting {
+			a.deps.OpenPage()
+		}
+	})
+}
+
+// Change updates the settings and stores them.
+func (a *App) Change(f func(*Settings)) {
+	a.post(func() {
+		f(&a.settings)
+		if err := a.deps.Save(a.settings); err != nil {
+			slog.Error("saving the settings", "error", err)
+		}
+		if a.settings.AutoConnect && a.plugged && a.failure == nil {
+			a.connect()
+		}
+	})
+}
+
+// Run does the work until ctx ends.
+func (a *App) Run(ctx context.Context) {
+	defer close(a.done)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	a.ctx = ctx
+	var wg sync.WaitGroup
+	wg.Go(func() { a.Caster.Run(ctx) })
+	defer wg.Wait()
+	defer a.drop("q-cast is closing.")
+	defer cancel()
+
+	first := true
+	timer := time.NewTimer(0)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.deps.Events:
+			a.look(first)
+		case <-timer.C:
+			a.look(first)
+			first = false
+		case f := <-a.do:
+			f()
+		}
+		a.show()
+		timer.Reset(a.nextLook())
+	}
+}
+
+// nextLook is sooner than usual while something is about to change.
+func (a *App) nextLook() time.Duration {
+	next := a.timing.Poll
+	if !a.goneSince.IsZero() {
+		next = min(next, time.Until(a.goneSince.Add(a.timing.Grace)))
+	}
+	if !a.retryAt.IsZero() {
+		next = min(next, time.Until(a.retryAt))
+	}
+	return max(next, time.Millisecond)
+}
+
+// look compares what is on USB with what we knew.
+func (a *App) look(first bool) {
+	id, ok := a.deps.Find()
+	now := time.Now()
+	if !ok {
+		if !a.plugged {
+			return
+		}
+		// The tablet also vanishes for a moment while it changes mode.
+		if a.goneSince.IsZero() {
+			a.goneSince = now
+		}
+		if now.Sub(a.goneSince) >= a.timing.Grace {
+			a.unplug()
+		}
+		return
+	}
+	a.goneSince = time.Time{}
+	if a.hasSession() && id != a.id {
+		a.drop("The tablet was plugged in again. Connecting...")
+		a.failure, a.failures = nil, 0
+		a.id = id
+		a.connect()
+	}
+	a.id = id
+	if !a.plugged {
+		slog.Debug("plugged in")
+		a.plugged = true
+		a.setMissing("Connecting to the tablet...")
+		if !first && a.settings.Notify {
+			a.deps.Plugged()
+		}
+		if a.settings.AutoConnect || a.casting {
+			a.connect()
+		}
+		return
+	}
+	if !a.retryAt.IsZero() && !now.Before(a.retryAt) {
+		a.connect()
+	}
+	if a.hasSession() && now.Sub(a.batteryAt) >= a.timing.Battery {
+		a.readBattery()
+	}
+}
+
+func (a *App) unplug() {
+	slog.Debug("unplugged")
+	if a.cancel != nil {
+		a.cancel()
+		a.cancel = nil
+	}
+	a.plugged, a.goneSince = false, time.Time{}
+	a.failure, a.failures, a.retryAt = nil, 0, time.Time{}
+	a.drop("The tablet is unplugged. Plug it in to carry on.")
+	a.deps.Removed()
+}
+
+// connect starts connecting, unless that is done or under way.
+func (a *App) connect() {
+	if !a.plugged || a.cancel != nil || a.hasSession() {
+		return
+	}
+	a.retryAt = time.Time{}
+	a.setMissing("Connecting to the tablet...")
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.cancel = cancel
+	go func() {
+		s, err := a.deps.Connect(ctx)
+		battery := -1
+		if err == nil {
+			slog.Debug("logged in")
+			if battery, err = s.Battery(ctx); err != nil {
+				s.Close()
+			}
+		}
+		kept := false // set on Run's goroutine
+		a.post(func() {
+			if ctx.Err() != nil {
+				return // unplugged while connecting
+			}
+			a.cancel = nil
+			cancel()
+			if err != nil {
+				a.fail(err)
+				return
+			}
+			kept = true
+			a.connected(s, battery)
+		})
+		// Once Run takes another function it has finished the one above, and if it
+		// doesn't, Run has ended. Either way kept is settled now.
+		a.post(func() {})
+		if !kept && err == nil {
+			s.Close()
+		}
+	}()
+}
+
+func (a *App) connected(s Session, battery int) {
+	if id, ok := a.deps.Find(); ok {
+		a.id = id // connecting may have changed the mode, and so the ID
+	}
+	slog.Debug("connected")
+	a.failure, a.failures = nil, 0
+	a.battery, a.batteryAt = battery, time.Now()
+	a.mu.Lock()
+	a.session = s
+	a.mu.Unlock()
+}
+
+// fail records why there is no connection, and when to try again.
+func (a *App) fail(err error) {
+	a.failure = err
+	a.failures++
+	slog.Warn("no connection", "error", err)
+	var ue *UserError
+	if errors.As(err, &ue) {
+		a.setMissing(ue.Text)
+		return
+	}
+	a.setMissing("The tablet doesn't answer. Wake it, or plug it in again.")
+	wait := a.timing.RetryMax
+	if a.failures < 10 {
+		wait = min(wait, a.timing.RetryFirst<<(a.failures-1))
+	}
+	a.retryAt = time.Now().Add(wait)
+}
+
+func (a *App) hasSession() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.session != nil
+}
+
+func (a *App) setMissing(why string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.missing = why
+}
+
+// drop closes the session, if any.
+func (a *App) drop(why string) {
+	a.mu.Lock()
+	s := a.session
+	a.session, a.missing = nil, why
+	a.mu.Unlock()
+	a.battery = -1
+	if s != nil {
+		s.Close()
+	}
+}
+
+// broken handles a session that stopped working, unless it was replaced already.
+func (a *App) broken(s Session, err error) {
+	a.mu.Lock()
+	current := a.session == s
+	a.mu.Unlock()
+	if !current {
+		return
+	}
+	a.drop(lostContact)
+	a.fail(err)
+}
+
+func (a *App) readBattery() {
+	a.batteryAt = time.Now()
+	a.mu.Lock()
+	s := a.session
+	a.mu.Unlock()
+	go func() {
+		level, err := s.Battery(a.ctx)
+		a.post(func() {
+			if err != nil {
+				a.broken(s, err)
+				return
+			}
+			if a.hasSession() {
+				a.battery = level
+			}
+		})
+	}()
+}
+
+// picture is the Caster's source. It runs on the Caster's goroutine.
+func (a *App) picture(ctx context.Context) ([]byte, error) {
+	a.mu.Lock()
+	s, missing := a.session, a.missing
+	a.mu.Unlock()
+	if s == nil {
+		return nil, errors.New(missing)
+	}
+	b, err := s.Screenshot(ctx)
+	var ue *UserError
+	if err == nil || errors.As(err, &ue) {
+		return b, err
+	}
+	if ctx.Err() == nil {
+		a.post(func() { a.broken(s, err) })
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.session == s {
+		return nil, errors.New(lostContact)
+	}
+	return nil, errors.New(a.missing)
+}
+
+func (a *App) show() {
+	v := View{Casting: a.casting, Settings: a.settings, CanCast: a.plugged}
+	var ue *UserError
+	switch {
+	case !a.plugged:
+		v.State, v.Status = Absent, "No tablet plugged in"
+		if a.casting {
+			v.Status = "Tablet unplugged, casting is paused"
+		}
+	case a.hasSession():
+		v.State, v.Status = Connected, "Tablet connected"
+		if a.casting {
+			v.State, v.Status = Casting, "Casting"
+		}
+		if a.battery >= 0 {
+			v.Status += fmt.Sprintf(", battery %d%%", a.battery)
+		}
+	case a.cancel != nil:
+		v.State, v.Status = Connecting, "Connecting to the tablet..."
+	case errors.As(a.failure, &ue):
+		v.State, v.Status, v.CanRetry = Problem, ue.Text, true
+	case a.failure != nil:
+		v.State, v.Status, v.CanRetry = Problem, "The tablet doesn't answer. Trying again...", true
+	default:
+		v.State, v.Status = Plugged, "Tablet plugged in"
+	}
+	if a.shown != nil && *a.shown == v {
+		return
+	}
+	a.shown = &v
+	a.deps.Show(v)
+}

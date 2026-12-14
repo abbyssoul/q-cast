@@ -7,9 +7,9 @@ while the app runs, so that the app doesn't take anything away.
 
 ## Done when
 
-- [ ] The app connects by itself on plug-in, so casting starts quickly.
+- [x] The app connects by itself on plug-in, so casting starts quickly.
 - [ ] The folders are available again within a few seconds of plugging in.
-- [ ] A setting turns automatic connection off. The app then connects on first use.
+- [x] A setting turns automatic connection off. The app then connects on first use.
 - [ ] The app never switches the USB mode while files are being copied to or from the folders.
 
 ## Notes

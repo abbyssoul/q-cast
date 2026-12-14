@@ -11,6 +11,8 @@ Measured on a Quaderno A5 Gen 2 (FMVDP51), firmware 2.2.09.11030FP, over USB.
 | A new login ends the previous one | One part of the app owns the login, and everything else goes through it |
 | A screenshot takes about 293 ms to prepare and 12 ms to transfer | Casting can't get faster. Request one at a time |
 | The tablet sends no change events that we know of | Find changes by listing: 255 items take 0.37 s |
+| In standby it answers as usual, but the picture is all black | Recognise it and say that the tablet is asleep |
+| When unplugged, requests hang instead of failing | Cancel them when the tablet disappears |
 | Documents have a revision but no checksum | Compare revisions to find changed documents |
 | It starts in serial mode (`04c5:1656`) and is switched to network mode (`04c5:1657`). The file transfer folders work in both | Connect on plug-in ([story 09](user-stories/09-keep-usb-file-mode.md)) |
 | Changing mode looks like unplugging and plugging in again | Treat both as one plug-in, so the user gets one notification |
@@ -60,7 +62,9 @@ the two system files it needs.
 
 - The local pages listen on this computer only, and need a random key that changes at every
   start. The Python viewer lacks this key, so other users of the same computer can open it.
-- Requests that change anything must also come from the app's own page.
+- The key never appears in an address, because other users can see addresses on the browser's
+  command line. The address has a code that works once, which the page trades for the key.
+- The page sends the key in a header, which other websites can't do.
 - Pairing keys are readable only by the user, and never written to logs. Neither are
   document names or the tablet's serial number.
 - Downloads go to a temporary file first and are moved into place when complete.
@@ -86,23 +90,34 @@ on Wayland, with the tablet over USB.
 Plugging in to the tenth screenshot took 7.8 s, so the first comes after about 5 s. Connecting on
 plug-in hides most of that wait. These checks need repeating on Ubuntu 26.10.
 
-### M1. Cast from the top bar
+### M1. Cast from the top bar (done 2026-12-14)
 
 Stories [01](user-stories/01-see-tablet-status.md),
 [02](user-stories/02-plug-in-notification.md),
 [04](user-stories/04-cast-screen.md),
 [09](user-stories/09-keep-usb-file-mode.md)
 
-- [ ] `usb` and `tablet` (login, screenshot, battery), using the existing pairing
-- [ ] A fake tablet for automated tests, covering expired logins and lost connections
-- [ ] `cast`, with the existing viewer page
-- [ ] Icon, menu and notification
+- [x] `usb` and `tablet` (login, screenshot, battery), using the existing pairing
+- [x] A fake tablet for automated tests, covering expired logins and lost connections
+- [x] `cast`, with the existing viewer page
+- [x] Icon, menu and notification
+
+Tried on the tablet: casting, drawing, sleep and wake, unplugging and replugging. Measured: ready
+6.6 s after plugging in, of which about 4.6 s pass before the tablet first answers; 18 MB of memory
+when idle, 23 MB while casting.
+
+Left for later:
+
+- Try copying into the Import folder while connected ([story 09](user-stories/09-keep-usb-file-mode.md)).
+- The app can't tell whether files are being copied when it changes the USB mode. It does so right
+  after plug-in, before a copy is likely. Starting the app during a copy would interrupt it.
 
 ### M2. Installable: release 0.1
 
 Stories [03](user-stories/03-pair-tablet.md), [08](user-stories/08-install-package.md)
 
-- [ ] Pairing with the PIN
+- [ ] Pairing with the PIN. Until then the app uses the `quaderno` tool's pairing, and its messages
+      refer to that tool
 - [ ] Deb package with the udev rule, NetworkManager profile, icon and app entry
 - [ ] Tested on a clean install of each supported Ubuntu release
 - [ ] Source on GitHub with automated tests, and the first PPA upload
