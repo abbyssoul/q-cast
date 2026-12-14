@@ -16,6 +16,7 @@ on the computer without my touching it.
 
 ## Notes
 
-- Same basis and same open questions as [story 15](15-send-from-tablet.md).
+- Same basis as [story 15](15-send-from-tablet.md), tried on the tablet. It needs Wi-Fi, even when the
+  cable is plugged in.
 - The menu belongs to a document, so this works with a document open, not from the home screen.
 - Stopping from the tablet would be useful too, if the menu item can change while casting.

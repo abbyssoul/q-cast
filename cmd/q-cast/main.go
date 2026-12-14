@@ -191,7 +191,7 @@ func explain(err error) error {
 		{tablet.ErrWrongPIN, "That wasn't the PIN on the tablet. Try again with a new one."},
 		{tablet.ErrPINGone, "The tablet has closed the PIN. Try again with a new one."},
 		{tablet.ErrAsleep, "The tablet is asleep. Press its power button to wake it."},
-		{usb.ErrPermission, "No USB permission. Run: quaderno linux-setup | sh"},
+		{usb.ErrPermission, "No USB permission. Unplug the tablet and plug it in again. If that doesn't help, reinstall q-cast."},
 	} {
 		if errors.Is(err, k.cause) {
 			unpaired := k.cause == tablet.ErrNotPaired || k.cause == tablet.ErrWrongTablet

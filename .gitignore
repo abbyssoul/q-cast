@@ -1,3 +1,14 @@
 /q-cast
 /.venv/
 __pycache__/
+/vendor/
+/dist/
+/debian/.debhelper/
+/debian/.cache/
+/debian/build/
+/debian/q-cast/
+/debian/files
+/debian/*.substvars
+/debian/*.debhelper
+/debian/*.log
+/debian/debhelper-build-stamp

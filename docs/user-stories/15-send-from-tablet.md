@@ -18,5 +18,8 @@ that the document is saved on my computer without my going to it.
 ## Notes
 
 - Builds on document actions, described in the
-  [implementation plan](../implementation-plan.md#from-the-tablet-after-m3). **Not tried on a tablet yet.**
+  [implementation plan](../implementation-plan.md#from-the-tablet-after-m3). Tried on the tablet, and works
+  over Wi-Fi.
+- The entry is under `...`, page 2, **Communication**. Where it appears can't be chosen.
+- If the computer is out of reach, the tablet shows its own error message, not ours.
 - The tap only says "this document". q-cast fetches it over its own paired connection.

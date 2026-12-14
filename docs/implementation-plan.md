@@ -137,8 +137,7 @@ over a home network. Pairing, login and casting stay the same. What is missing:
 - [ ] Show a tablet that is available without being plugged in
 - [ ] Decide when to connect, so that the tablet can sleep and its battery lasts
 - [ ] Measure speed over Wi-Fi
-- [ ] Try document actions on the tablet, with a throwaway program
-      ([what to find out](#from-the-tablet-after-m3))
+- [x] Try document actions on the tablet: they work ([results](#from-the-tablet-after-m3))
 
 ### M3. Files: release 0.2
 
@@ -157,20 +156,26 @@ entry to that document's menu. Tapping it makes the tablet request a web address
 message for success and failure. The call is listed in notes on the Quaderno's API
 ([sarraga/quaderno](https://github.com/sarraga/quaderno/blob/main/docs/API.md)), and its fields in
 Sony's [endpoint reference](https://github.com/DPT-RP1/DigitalPaperApp/blob/master/doc/endpoints.json).
-**None of this has been tried on a Quaderno.**
+Tried on 2026-12-14 with throwaway documents, over a home network:
 
-Find out first, using a throwaway document:
+| Question | Result |
+|---|---|
+| Where is the entry? | `...`, page 2, **Communication**. Four entries on one document all showed |
+| What arrives? | `POST` with JSON: `entry.entry_path`, `entry.current_page` and `device.serial_number`. The address arrives unchanged, with its query. There is no document ID |
+| Which addresses work? | Only plain HTTP to the computer's number, over Wi-Fi |
+| Which don't? | A `.local` name, the computer's address on the USB link, and HTTPS with our own certificate |
+| What does the user see? | Our own message if the computer answers. Otherwise the tablet's: "Unable to connect to the server", error 50B003 |
+| Does the entry last? | Yes, through renaming, writing on the document and restarting the tablet. **A copy doesn't have it** |
+| Notes? | Work like documents |
 
-- [ ] Does the menu entry appear, where, and does tapping it send a request?
-- [ ] What does the request contain? Is the document or the tablet identified in it?
-- [ ] Does it work for notes, and does the action survive editing, renaming and copying?
-- [ ] Does it reach the computer over USB, or only over Wi-Fi?
-- [ ] Does it accept HTTPS with our own certificate, or only plain HTTP?
-- [ ] Does it accept a name instead of a number as address? The computer's number can change
+Adding or removing entries doesn't change the document's revision, so it won't look like an edit to the
+backup. Not tested: an error or slow answer from the computer, and adding entries to hundreds of
+documents.
 
-Then:
+To build:
 
-- [ ] Add the entries to documents, including new ones, and remove them when turned off
+- [ ] Add the entries to documents, including new ones and copies, and remove them when turned off
+- [ ] Rewrite them when the computer's number changes
 - [ ] Receive the requests and act on them
 
 Design rules:
@@ -179,8 +184,8 @@ Design rules:
   q-cast trusts. The document is fetched over the paired connection.
 - The receiving port is separate from the local pages, is open to the network only while this feature
   is on, and can do nothing but these actions.
-- Each address has a secret, so that other devices can't ring. With plain HTTP, someone listening on
-  the network could copy it. The worst they could do must stay harmless: open the casting page on the
+- Each address has a secret, so that other devices can't ring. The tablet accepts only plain HTTP, so
+  someone listening on the network could copy it. The worst they could do must stay harmless: open the casting page on the
   user's own computer, or save a document again.
 - Adding an entry changes a document's attributes on the tablet, so the user is asked first, and
   attributes set by someone else are left alone.
@@ -209,9 +214,21 @@ Story [10](user-stories/10-run-in-background.md)
 ### Looked at, not planned
 
 **Being the tablet's "Control Server".** That setting is for DCSS, Linfiny's software for organisations
-with many tablets. The form asks for an address, a port and a registration code. What the tablet then
-sends isn't published. It could be observed, but for one user it adds little to Wi-Fi and document
-actions.
+with many tablets. The form asks for an address, a port and a registration code. For one user it adds
+little to Wi-Fi and document actions.
+
+Tried once on 2026-12-14, with a listener that answered `200 {}` to everything. The tablet sent, over
+plain HTTP:
+
+1. `GET /environment/info`
+2. `PUT /connections/{serial number}` with `{"ip_address": "..."}`
+
+The registration code wasn't in either. Presumably the server then contacts the tablet
+(`/register/dcss1` to `4`), which wasn't tried.
+
+**Don't repeat this with made-up answers.** The tablet asked again every second and, after about 20
+rounds, restarted. It had saved the entry and began again after starting, until the listener was
+stopped. Nothing was lost. Such an entry has to be deleted in the tablet's settings.
 
 ## Testing
 
