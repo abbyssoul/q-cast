@@ -44,18 +44,38 @@ func Connect() (*Bus, error) {
 	if err == nil {
 		err = conn.AddMatchSignal(dbus.WithMatchInterface(notifyName), dbus.WithMatchObjectPath(notifyPath))
 	}
+	b := &Bus{conn: conn}
+	if errors.Is(err, ErrRunning) {
+		// Opened from the app list there is no terminal to say so.
+		b.Tell("q-cast is already running", "Look for its icon in the top bar.")
+	}
 	if err != nil {
 		conn.Close()
 		return nil, err
 	}
-	return &Bus{conn: conn}, nil
+	return b, nil
 }
 
 // Close leaves the session.
 func (b *Bus) Close() { b.conn.Close() }
 
-// HasTray reports whether the desktop can show top-bar icons.
-func (b *Bus) HasTray() bool {
+// WaitTray reports whether the desktop can show top-bar icons, or can do so
+// within the given time. GNOME can't while it starts or the screen is locked. The
+// icon appears by itself once it can.
+func (b *Bus) WaitTray(ctx context.Context, limit time.Duration) bool {
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	for !b.hasTray() {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(time.Second):
+		}
+	}
+	return true
+}
+
+func (b *Bus) hasTray() bool {
 	var has bool
 	err := b.conn.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, trayHost).Store(&has)
 	return err == nil && has

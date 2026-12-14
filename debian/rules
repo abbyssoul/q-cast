@@ -1,0 +1,33 @@
+#!/usr/bin/make -f
+include /usr/share/dpkg/pkg-info.mk
+
+export PATH := /usr/lib/go-1.26/bin:$(PATH)
+export CGO_ENABLED = 0
+export GOTOOLCHAIN = local
+export GOCACHE = $(CURDIR)/debian/.cache
+# Source packages carry the dependencies in vendor, since the builders at
+# Launchpad have no internet access. A checkout from git downloads them.
+export GOFLAGS = -trimpath -buildvcs=false $(if $(wildcard vendor),-mod=vendor)
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+
+override_dh_auto_build:
+	go build -ldflags "-s -w -X main.version=$(DEB_VERSION)" -o debian/build/q-cast ./cmd/q-cast
+
+override_dh_auto_test:
+ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))
+	go vet ./...
+	go test ./...
+endif
+
+override_dh_auto_install:
+
+# NetworkManager ignores a profile that others can read, secret or not.
+execute_after_dh_fixperms:
+	chmod 600 debian/q-cast/usr/lib/NetworkManager/system-connections/q-cast.nmconnection
+
+override_dh_auto_clean:
+	rm -rf debian/build debian/.cache

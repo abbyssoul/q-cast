@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+
+# Apply the settings to a tablet that is plugged in already, so that nobody has
+# to replug it. None of this may stop the installation: in a container or before
+# the first start there is no udev or NetworkManager to talk to.
+if [ "$1" = configure ]; then
+	if [ -d /run/udev ] && command -v udevadm >/dev/null; then
+		udevadm control --reload || true
+		udevadm trigger --action=change --subsystem-match=tty --property-match=ID_VENDOR_ID=04c5 || true
+	fi
+	if [ -d /run/NetworkManager ] && command -v nmcli >/dev/null; then
+		nmcli connection reload || true
+	fi
+fi
+
+#DEBHELPER#

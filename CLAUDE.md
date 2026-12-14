@@ -17,7 +17,7 @@ Go, GPL-3.0-or-later, deb through a PPA first: these are settled.
 CGO_ENABLED=0 go build ./cmd/q-cast      # must build without C
 go vet ./... && go test -race ./...
 scripts/hwtest.py                        # drive the real app: menu, clicks, timeline (run it for help)
-.venv/bin/quaderno --help                # reference tool in Python, still needed for USB setup and files
+.venv/bin/quaderno --help                # reference tool in Python, still needed for files
 ```
 
 The installed `staticcheck` is too old for this Go version and fails with "internal error in importing".
@@ -83,7 +83,5 @@ folders don't work alongside the network link (they do), and that GPL-3 was unav
 
 ## Not checked yet
 
-- Building with Go 1.26, which the PPA will use. Development so far used 1.27.
-- Anything on Ubuntu 26.10, the next development machine. M0 and M1 ran on 25.10.
 - Copying into the tablet's `Import` folder while q-cast is connected.
 - Wi-Fi in q-cast itself. Only `quadcast.py --wifi` has been used, by the user, on a home network.

@@ -1,0 +1,21 @@
+# The tablet's USB network link, which 60-q-cast.rules names qcast0 or similar.
+# The tablet doesn't hand out addresses. NetworkManager's default is to wait for
+# one and then drop the link, so tell it to use only a link-local address.
+
+[connection]
+id=q-cast tablet
+uuid=e17f0c53-6a44-4f0e-9d0b-2b8a5f3c91d6
+type=ethernet
+autoconnect=true
+autoconnect-priority=10
+
+[match]
+interface-name=qcast*
+
+[ethernet]
+
+[ipv4]
+method=disabled
+
+[ipv6]
+method=link-local

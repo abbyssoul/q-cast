@@ -1,0 +1,24 @@
+.TH Q-CAST 1 2026-12-14 q-cast "User Commands"
+.SH NAME
+q-cast \- top-bar app for Fujitsu Quaderno e-paper tablets
+.SH SYNOPSIS
+.B q-cast
+.RB [ \-debug ]
+.RB [ \-version ]
+.SH DESCRIPTION
+Shows an icon in the top bar with the state of the tablet. Its menu pairs the
+tablet with this computer and casts the tablet's screen to the browser.
+.SH OPTIONS
+.TP
+.B \-debug
+Log what the app does.
+.TP
+.B \-version
+Print the version and exit.
+.SH FILES
+.TP
+.I ~/.config/q-cast/pairing.json
+The pairing with the tablet. Keep it private.
+.TP
+.I ~/.config/q-cast/settings.json
+The settings chosen in the menu.

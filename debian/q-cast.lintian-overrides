@@ -1,0 +1,4 @@
+# A Go program without C parts: there is nothing it could link to.
+statically-linked-binary [usr/bin/q-cast]
+# root only, or NetworkManager ignores it.
+non-standard-file-perm 0600 != 0644 [usr/lib/NetworkManager/system-connections/q-cast.nmconnection]

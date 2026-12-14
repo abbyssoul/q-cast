@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = remove ]; then
+	if [ -d /run/udev ] && command -v udevadm >/dev/null; then
+		udevadm control --reload || true
+	fi
+	if [ -d /run/NetworkManager ] && command -v nmcli >/dev/null; then
+		nmcli connection reload || true
+	fi
+fi
+
+#DEBHELPER#

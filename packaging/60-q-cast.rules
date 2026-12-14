@@ -1,0 +1,16 @@
+# USB rules for Quaderno tablets: vendor 04c5, product 1656 when plugged in, and
+# 1657 after q-cast has turned on the tablet's network link.
+
+ACTION=="remove", GOTO="qcast_end"
+
+# Let the user logged in at this computer open the serial port, which takes the
+# command for that. "uaccess" needs a file number below 73. ModemManager would
+# send modem commands to the port, so keep it away.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="04c5", ATTR{idProduct}=="1656", ENV{ID_MM_DEVICE_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="04c5", ATTRS{idProduct}=="1656", ENV{ID_MM_DEVICE_IGNORE}="1", TAG+="uaccess"
+
+# Give the network interface a name that the NetworkManager profile of q-cast
+# applies to. Without NetworkManager, turning it on is all it takes.
+SUBSYSTEM=="net", ACTION=="add", ATTRS{idVendor}=="04c5", ATTRS{idProduct}=="1657", NAME="qcast%n", RUN+="/bin/sh -c 'ip link set dev \"$$1\" up' _ $name"
+
+LABEL="qcast_end"

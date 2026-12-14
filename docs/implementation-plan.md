@@ -120,9 +120,11 @@ Stories [03](user-stories/03-pair-tablet.md), [08](user-stories/08-install-packa
 
 - [x] Pairing with the PIN (2026-12-14). An existing pairing of the `quaderno` tool is used too.
       Still to try on the tablet: pairing while it is asleep, and unplugging it while it shows a PIN
-- [ ] Replace the message about missing USB permission, which still refers to the `quaderno` tool
-- [ ] Deb package with the udev rule, NetworkManager profile, icon and app entry
-- [ ] Tested on a clean install of each supported Ubuntu release
+- [x] Replace the message about missing USB permission, which still referred to the `quaderno` tool
+- [x] Deb package with the udev rule, NetworkManager profile, icon and app entry
+- [x] Tested on a clean desktop of each supported Ubuntu release (2026-12-14, virtual machines with the
+      tablet passed through): USB permission after plugging in, and casting with the link up for 4 minutes
+      or more. On 26.10 also pairing right after installing, with the tablet already plugged in
 - [ ] Source on GitHub with automated tests, and the first PPA upload
 
 Packaging comes this early because it replaces the manual setup step, which nobody else
@@ -282,6 +284,13 @@ stopped. Nothing was lost. Such an entry has to be deleted in the tablet's setti
   with their licences listed.
 - The package installs the udev rule and NetworkManager profile under `/usr/lib`. On a computer
   where `quaderno linux-setup` was run, remove its two files from `/etc`, as they take priority.
+- NetworkManager ignores the profile unless only root can read it, without telling the user.
+- GNOME removes top-bar icons while the screen is off or locked, and brings them back afterwards.
+- `scripts/package.sh` makes the source package for one release. It isn't signed yet.
+
+To test in LXD virtual machines, use `images:ubuntu/26.10/desktop` and the like. LXD doesn't notice when
+the tablet changes mode: remove and add its USB device again. The 24.04 image also needs
+`linux-modules-extra` for the kernel's USB network driver, which a normal 24.04 desktop has.
 
 ### Snap (after 1.0)
 

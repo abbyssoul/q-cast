@@ -6,12 +6,16 @@ As a Linux user, I want to install the app from a PPA, so that it works at once 
 
 ## Done when
 
-- [ ] Installing the package is enough: no setup script and no replugging instructions to follow.
-- [ ] The USB permission and network settings come with the package and are removed with it.
-- [ ] It needs no Python.
-- [ ] It works on each supported Ubuntu release listed in the plan.
-- [ ] Removing the package leaves the user's backups in place.
+- [x] Installing the package is enough: no setup script and no replugging instructions to follow.
+- [x] The USB permission and network settings come with the package and are removed with it.
+- [x] It needs no Python.
+- [x] It works on each supported Ubuntu release listed in the plan.
+- [x] Removing the package leaves the user's backups in place.
 
 ## Notes
 
 - Replaces the `quaderno linux-setup` step that the Python tool needs.
+- Checked with the package itself. **The PPA doesn't exist yet**, so updates through it are untested.
+- Backups don't exist yet either. Removing the package touches nothing in the user's home folder.
+- Tested on 2026-12-14 on 24.04, 26.04 and 26.10; see the
+  [plan](../implementation-plan.md#m2-installable-release-01).

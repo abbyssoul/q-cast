@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/abbyssoul/q-cast/internal/app"
 	"github.com/abbyssoul/q-cast/internal/desktop"
@@ -22,6 +23,9 @@ import (
 )
 
 var version = "dev" // set when building a release
+
+// trayWait leaves a desktop that is still starting the time to make room for icons.
+const trayWait = 15 * time.Second
 
 func main() {
 	showVersion := flag.Bool("version", false, "print the version and exit")
@@ -50,12 +54,14 @@ func run() error {
 		return err
 	}
 	defer bus.Close()
-	if !bus.HasTray() {
-		const text = "Your desktop doesn't show top-bar icons. On GNOME, install the extension " +
-			"\"AppIndicator and KStatusNotifierItem Support\"."
-		slog.Warn(text)
-		bus.Tell("q-cast can't show its icon", text)
-	}
+	go func() {
+		if !bus.WaitTray(ctx, trayWait) && ctx.Err() == nil {
+			const text = "Your desktop doesn't show top-bar icons. On GNOME, install the extension " +
+				"\"AppIndicator and KStatusNotifierItem Support\"."
+			slog.Warn(text)
+			bus.Tell("q-cast can't show its icon", text)
+		}
+	}()
 	settingsPath, err := app.SettingsPath()
 	if err != nil {
 		return err

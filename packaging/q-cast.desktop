@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=q-cast
+GenericName=E-paper tablet
+Comment=Cast the screen of your Quaderno tablet
+Exec=q-cast
+Icon=q-cast
+Terminal=false
+Categories=Utility;
+Keywords=Quaderno;Fujitsu;tablet;e-paper;e-ink;cast;screen;
+StartupNotify=false

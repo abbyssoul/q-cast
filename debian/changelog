@@ -1,0 +1,5 @@
+q-cast (0.1.0) UNRELEASED; urgency=medium
+
+  * First release: tablet status, pairing and casting over USB.
+
+ -- Ivan Ryabov <abbyssoul@gmail.com>  Mon, 14 Dec 2026 22:30:00 +1100

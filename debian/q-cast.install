@@ -1,0 +1,5 @@
+debian/build/q-cast usr/bin
+packaging/q-cast.desktop usr/share/applications
+packaging/q-cast.svg usr/share/icons/hicolor/scalable/apps
+packaging/q-cast.nmconnection usr/lib/NetworkManager/system-connections
+packaging/60-q-cast.rules usr/lib/udev/rules.d
