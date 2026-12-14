@@ -289,7 +289,8 @@ stopped. Nothing was lost. Such an entry has to be deleted in the tablet's setti
   where `quaderno linux-setup` was run, remove its two files from `/etc`, as they take priority.
 - NetworkManager ignores the profile unless only root can read it, without telling the user.
 - GNOME removes top-bar icons while the screen is off or locked, and brings them back afterwards.
-- `scripts/package.sh` makes the source package for one release. It isn't signed yet.
+- `scripts/package.sh` makes the source package for one release. How to sign and upload it:
+  [releasing](releasing.md).
 
 To test in LXD virtual machines, use `images:ubuntu/26.10/desktop` and the like. LXD doesn't notice when
 the tablet changes mode: remove and add its USB device again. The 24.04 image also needs
