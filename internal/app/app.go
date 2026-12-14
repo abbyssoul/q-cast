@@ -1,5 +1,5 @@
 // Package app decides what happens when the tablet comes and goes and when the
-// user asks for something. It knows nothing about the desktop or about USB.
+// user asks for something. It knows nothing about the desktop, USB or Avahi.
 package app
 
 import (
@@ -13,19 +13,37 @@ import (
 	"github.com/abbyssoul/q-cast/internal/cast"
 )
 
-const lostContact = "Lost contact with the tablet. Connecting again..."
+const (
+	lostContact = "Lost contact with the tablet. Connecting again..."
+	notFound    = "Can't find the tablet. Wake it and check its Wi-Fi, or plug it in."
+)
 
 // State is what the icon shows.
 type State int
 
 const (
-	Absent     State = iota // no tablet
-	Plugged                 // plugged in, not connected
-	Connecting              // plugged in, connection on its way
+	Absent    State = iota // no tablet
+	Available              // plugged in or on Wi-Fi, not connected
+	Connecting
 	Connected
 	Casting
-	Problem // plugged in, but something needs the user's attention
+	Problem // there is a tablet, but something needs the user's attention
 )
+
+// link is a way to reach the tablet.
+type link int
+
+const (
+	overUSB link = iota
+	overWiFi
+)
+
+func (l link) String() string {
+	if l == overWiFi {
+		return "Wi-Fi"
+	}
+	return "USB"
+}
 
 // View is everything the desktop needs to show.
 type View struct {
@@ -57,12 +75,22 @@ type UserError struct {
 func (e *UserError) Error() string { return e.Text }
 func (e *UserError) Unwrap() error { return e.Err }
 
+// Wireless reaches the paired tablet without a cable.
+type Wireless interface {
+	// Find reports whether the tablet answers. It may take several seconds.
+	Find(context.Context) bool
+	// Connect opens a session with the tablet that Find found.
+	Connect(context.Context) (Session, error)
+	// Events says that Find may have a new answer.
+	Events() <-chan struct{}
+}
+
 // Deps connects the app to the outside.
 type Deps struct {
 	// Find returns an ID that changes when the tablet is plugged in again or
 	// changes mode, and whether there is a tablet at all.
 	Find func() (id string, ok bool)
-	// Connect opens a session. It may take many seconds.
+	// Connect opens a session over USB. It may take many seconds.
 	Connect func(context.Context) (Session, error)
 	// Pair makes the tablet show a PIN, asks for it, and stores the pairing.
 	Pair func(ctx context.Context, askPIN func(context.Context) (string, error)) error
@@ -70,6 +98,8 @@ type Deps struct {
 	Paired func() bool
 	// Events says that Find may have a new answer. May be nil.
 	Events <-chan struct{}
+	// WiFi may be nil.
+	WiFi Wireless
 
 	Show        func(View)        // called when the view changes
 	Plugged     func(paired bool) // tell the user that a tablet was plugged in
@@ -88,6 +118,8 @@ type Timing struct {
 	RetryFirst time.Duration
 	RetryMax   time.Duration
 	PIN        time.Duration // how long to wait for the PIN
+	Search     time.Duration // look for the tablet on Wi-Fi this often
+	Check      time.Duration // check that it is still there this often
 }
 
 // DefaultTiming suits a real tablet: changing mode takes it about a second.
@@ -95,6 +127,8 @@ var DefaultTiming = Timing{
 	Poll: 5 * time.Second, Grace: 2500 * time.Millisecond, Battery: time.Minute,
 	RetryFirst: 2 * time.Second, RetryMax: 30 * time.Second,
 	PIN: 2 * time.Minute, // the tablet closes the PIN after 115 to 130 s
+	// Searching costs a sleeping tablet nothing. A check is one short connection.
+	Search: 10 * time.Second, Check: 30 * time.Second,
 }
 
 // App holds the state. All fields below "owned by Run" are touched only by the
@@ -114,6 +148,11 @@ type App struct {
 	plugged   bool
 	id        string // last ID seen
 	goneSince time.Time
+	nearby    bool               // the tablet answers on Wi-Fi, as far as we know
+	looking   bool               // finding that out
+	wifiAt    time.Time          // when to find out again
+	lookAgain bool               // what we are finding out may be out of date
+	link      link               // of the session, or of the one being opened
 	cancel    context.CancelFunc // set while connecting
 	failure   error
 	failures  int
@@ -170,7 +209,7 @@ func (a *App) StartCasting() {
 func (a *App) CastHere() { a.post(func() { a.startCasting() }) }
 
 func (a *App) startCasting() bool {
-	if !a.plugged {
+	if !a.plugged && !a.nearby {
 		return false // for instance from an old notification
 	}
 	a.casting = true
@@ -184,6 +223,7 @@ func (a *App) StopCasting() {
 	a.post(func() {
 		a.casting = false
 		a.Caster.Stop()
+		a.leaveWiFi()
 	})
 }
 
@@ -223,6 +263,10 @@ func (a *App) Run(ctx context.Context) {
 	defer a.drop("q-cast is closing.")
 	defer cancel()
 
+	var wifi <-chan struct{}
+	if a.deps.WiFi != nil {
+		wifi = a.deps.WiFi.Events()
+	}
 	first := true
 	timer := time.NewTimer(0)
 	for {
@@ -234,9 +278,12 @@ func (a *App) Run(ctx context.Context) {
 		case <-timer.C:
 			a.look(first)
 			first = false
+		case <-wifi:
+			a.wifiAt, a.lookAgain = time.Time{}, a.looking
 		case f := <-a.do:
 			f()
 		}
+		a.lookWiFi()
 		a.show()
 		timer.Reset(a.nextLook())
 	}
@@ -250,6 +297,9 @@ func (a *App) nextLook() time.Duration {
 	}
 	if !a.retryAt.IsZero() {
 		next = min(next, time.Until(a.retryAt))
+	}
+	if a.searching() {
+		next = min(next, time.Until(a.wifiAt))
 	}
 	return max(next, time.Millisecond)
 }
@@ -275,7 +325,7 @@ func (a *App) look(first bool) {
 	if a.pairing != nil && a.pairID != "" && id != a.pairID {
 		a.pairing(errPairUnplugged)
 	}
-	if a.hasSession() && id != a.id {
+	if a.hasSession() && a.link == overUSB && id != a.id {
 		a.drop("The tablet was plugged in again. Connecting...")
 		a.failure, a.failures = nil, 0
 		a.id = id
@@ -285,7 +335,10 @@ func (a *App) look(first bool) {
 	if !a.plugged {
 		slog.Debug("plugged in")
 		a.plugged = true
-		a.setMissing("Connecting to the tablet...")
+		if !a.hasSession() {
+			a.setMissing("Connecting to the tablet...")
+			a.failure, a.failures = nil, 0 // any of these were about Wi-Fi
+		}
 		paired := a.deps.Paired()
 		tell := !first && a.settings.Notify
 		if tell {
@@ -309,6 +362,11 @@ func (a *App) look(first bool) {
 
 func (a *App) unplug() {
 	slog.Debug("unplugged")
+	a.plugged, a.goneSince = false, time.Time{}
+	a.deps.Removed()
+	if a.link == overWiFi && (a.cancel != nil || a.hasSession()) {
+		return // the cable didn't matter
+	}
 	if a.cancel != nil {
 		a.cancel()
 		a.cancel = nil
@@ -316,23 +374,89 @@ func (a *App) unplug() {
 	if a.pairing != nil {
 		a.pairing(errPairUnplugged)
 	}
-	a.plugged, a.goneSince = false, time.Time{}
 	a.failure, a.failures, a.retryAt = nil, 0, time.Time{}
 	a.drop("The tablet is unplugged. Plug it in to carry on.")
-	a.deps.Removed()
+	a.nearby, a.wifiAt = false, time.Time{} // casting may carry on over Wi-Fi
+}
+
+// lookWiFi finds out from time to time whether the tablet can be used over Wi-Fi.
+// While it is plugged in or connected, that doesn't matter.
+func (a *App) lookWiFi() {
+	if !a.searching() || time.Now().Before(a.wifiAt) {
+		return
+	}
+	a.looking = true
+	go func() {
+		ok := a.deps.WiFi.Find(a.ctx)
+		a.post(func() { a.looked(ok) })
+	}()
+}
+
+// searching reports whether there is a reason to look on Wi-Fi.
+func (a *App) searching() bool {
+	return a.deps.WiFi != nil && !a.looking && !a.plugged && a.pairing == nil && a.cancel == nil && !a.hasSession()
+}
+
+func (a *App) looked(ok bool) {
+	a.looking = false
+	wait := a.timing.Search
+	if ok {
+		wait = a.timing.Check
+	}
+	a.wifiAt = time.Now().Add(wait)
+	if a.lookAgain && !ok {
+		a.wifiAt = time.Time{}
+	}
+	a.lookAgain = false
+	if a.plugged {
+		return
+	}
+	if a.nearby != ok {
+		slog.Debug("on Wi-Fi", "found", ok)
+	}
+	a.nearby = ok
+	switch {
+	case !ok:
+		a.failure = nil
+		a.setMissing(notFound)
+	case a.casting && a.failure == nil:
+		a.connect()
+	}
+}
+
+// leaveWiFi ends a connection over Wi-Fi. There is one only while it is needed, so
+// that the tablet's battery lasts.
+func (a *App) leaveWiFi() {
+	if a.link != overWiFi {
+		return
+	}
+	if a.cancel != nil {
+		a.cancel()
+		a.cancel = nil
+	}
+	a.drop("Casting has stopped.")
+	if a.plugged && a.settings.AutoConnect {
+		a.connect()
+	}
 }
 
 // connect starts connecting, unless that is done or under way.
 func (a *App) connect() {
-	if !a.plugged || a.cancel != nil || a.pairing != nil || a.hasSession() {
+	if !a.plugged && !a.nearby || a.cancel != nil || a.pairing != nil || a.hasSession() {
 		return
+	}
+	open := a.deps.Connect
+	a.link = overUSB
+	if !a.plugged {
+		open = a.deps.WiFi.Connect
+		a.link = overWiFi
 	}
 	a.retryAt = time.Time{}
 	a.setMissing("Connecting to the tablet...")
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.cancel = cancel
 	go func() {
-		s, err := a.deps.Connect(ctx)
+		s, err := open(ctx)
 		battery := -1
 		if err == nil {
 			slog.Debug("logged in")
@@ -364,10 +488,10 @@ func (a *App) connect() {
 }
 
 func (a *App) connected(s Session, battery int) {
-	if id, ok := a.deps.Find(); ok {
+	if id, ok := a.deps.Find(); ok && a.link == overUSB {
 		a.id = id // connecting may have changed the mode, and so the ID
 	}
-	slog.Debug("connected")
+	slog.Debug("connected", "over", a.link)
 	a.failure, a.failures = nil, 0
 	a.battery, a.batteryAt = battery, time.Now()
 	a.mu.Lock()
@@ -379,7 +503,7 @@ func (a *App) connected(s Session, battery int) {
 func (a *App) fail(err error) {
 	a.failure = err
 	a.failures++
-	slog.Warn("no connection", "error", err)
+	slog.Warn("no connection", "over", a.link, "error", err)
 	var ue *UserError
 	if errors.As(err, &ue) {
 		a.setMissing(ue.Text)
@@ -387,6 +511,14 @@ func (a *App) fail(err error) {
 			a.offerPair = false // once per plug-in
 			a.deps.Refused()
 		}
+		return
+	}
+	if a.link == overWiFi {
+		a.failure, a.failures = nil, 0
+		a.setMissing(lostContact)
+		a.nearby = false
+		a.wifiAt = time.Now().Add(a.timing.RetryFirst)
+		a.connect() // over USB, if it was plugged in meanwhile
 		return
 	}
 	a.setMissing("The tablet doesn't answer. Wake it, or plug it in again.")
@@ -477,21 +609,21 @@ func (a *App) picture(ctx context.Context) ([]byte, error) {
 }
 
 func (a *App) show() {
-	v := View{Casting: a.casting, Settings: a.settings, CanCast: a.plugged}
+	v := View{Casting: a.casting, Settings: a.settings, CanCast: a.plugged || a.nearby}
 	var ue *UserError
 	switch {
-	case !a.plugged:
-		v.State, v.Status = Absent, "No tablet plugged in"
-		if a.casting {
-			v.Status = "Tablet unplugged, casting is paused"
-		}
 	case a.hasSession():
-		v.State, v.Status = Connected, "Tablet connected"
+		v.State, v.Status = Connected, "Connected over "+a.link.String()
 		if a.casting {
-			v.State, v.Status = Casting, "Casting"
+			v.State, v.Status = Casting, "Casting over "+a.link.String()
 		}
 		if a.battery >= 0 {
 			v.Status += fmt.Sprintf(", battery %d%%", a.battery)
+		}
+	case !a.plugged && !a.nearby && a.cancel == nil:
+		v.State, v.Status = Absent, "No tablet found"
+		if a.casting {
+			v.Status = "No tablet found, casting is paused"
 		}
 	case a.pairing != nil:
 		v.State, v.Status, v.CanPair = Connecting, "Pairing. Type the PIN in your browser.", true
@@ -502,8 +634,10 @@ func (a *App) show() {
 		v.CanPair = ue.Unpaired
 	case a.failure != nil:
 		v.State, v.Status, v.CanRetry = Problem, "The tablet doesn't answer. Trying again...", true
+	case a.plugged:
+		v.State, v.Status = Available, "Tablet plugged in"
 	default:
-		v.State, v.Status = Plugged, "Tablet plugged in"
+		v.State, v.Status = Available, "Tablet on Wi-Fi"
 	}
 	if a.shown != nil && *a.shown == v {
 		return

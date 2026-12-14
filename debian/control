@@ -12,12 +12,13 @@ Vcs-Browser: https://github.com/abbyssoul/q-cast
 Package: q-cast
 Architecture: linux-any
 Depends: iproute2, xdg-utils, ${misc:Depends}, ${shlibs:Depends}
+Recommends: avahi-daemon
 Suggests: network-manager,
  gnome-shell-ubuntu-extensions | gnome-shell-extension-appindicator
 Description: top-bar app for Fujitsu Quaderno e-paper tablets
- Shows whether the tablet is plugged in, pairs it with this computer, and
- casts its screen to the browser. It talks to the tablet over USB, and to
- nothing else.
+ Shows whether the tablet is plugged in or on the same Wi-Fi network, pairs
+ it with this computer, and casts its screen to the browser. It talks to the
+ tablet only, over USB or the local network.
  .
  The package includes the USB permission and the network settings that the
  tablet needs.

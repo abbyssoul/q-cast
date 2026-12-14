@@ -51,13 +51,13 @@ func TestPairNewTablet(t *testing.T) {
 		a.EnterPIN("1234")
 		time.Sleep(3 * time.Second)
 		expectStep(t, a, PairDone, "")
-		expect(t, w, Connected, "Tablet connected, battery 92%")
+		expect(t, w, Connected, "Connected over USB, battery 92%")
 		if g := w.get(); g.pairPages != 1 || g.view.CanPair {
 			t.Errorf("%d pairing pages opened, want 1; still offered: %v", g.pairPages, g.view.CanPair)
 		}
 		a.CastHere()
 		time.Sleep(time.Second)
-		expect(t, w, Casting, "Casting, battery 92%")
+		expect(t, w, Casting, "Casting over USB, battery 92%")
 		if w.get().pages != 0 {
 			t.Error("opened a second page")
 		}
@@ -97,7 +97,7 @@ func TestRefusedPairingIsOfferedAgain(t *testing.T) {
 		time.Sleep(3 * time.Second)
 		a.EnterPIN("1234")
 		time.Sleep(5 * time.Second)
-		expect(t, w, Connected, "Tablet connected, battery 92%")
+		expect(t, w, Connected, "Connected over USB, battery 92%")
 	})
 }
 
@@ -112,7 +112,7 @@ func TestPairingIsCutOff(t *testing.T) {
 		w.plug("")
 		time.Sleep(10 * time.Second)
 		expectStep(t, a, PairFailed, errPairUnplugged.Text)
-		expect(t, w, Absent, "No tablet plugged in")
+		expect(t, w, Absent, "No tablet found")
 		a.PairAgain() // does nothing without a tablet
 		time.Sleep(time.Second)
 		expectStep(t, a, PairFailed, errPairUnplugged.Text)
@@ -166,7 +166,7 @@ func TestPairWhileConnecting(t *testing.T) {
 		w.refuse = nil
 		w.mu.Unlock()
 		time.Sleep(5 * time.Second)
-		expect(t, w, Connected, "Tablet connected, battery 92%")
+		expect(t, w, Connected, "Connected over USB, battery 92%")
 		a.Pair() // from an old notification
 		time.Sleep(time.Second)
 		if w.get().pairPages != 1 {

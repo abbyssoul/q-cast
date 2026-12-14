@@ -67,9 +67,9 @@ type Client struct {
 	logins int
 }
 
-// Dial logs in to the tablet at addr.
-func Dial(ctx context.Context, addr string, p *Pairing) (*Client, error) {
-	dialer := &tls.Dialer{Config: &tls.Config{
+// dialer connects only to the paired tablet.
+func dialer(p *Pairing) *tls.Dialer {
+	return &tls.Dialer{Config: &tls.Config{
 		MinVersion: tls.VersionTLS12,
 		// The certificate is self-signed. It must be exactly the one from pairing.
 		InsecureSkipVerify: true,
@@ -80,6 +80,21 @@ func Dial(ctx context.Context, addr string, p *Pairing) (*Client, error) {
 			return nil
 		},
 	}}
+}
+
+// Check finds out whether the paired tablet answers at addr. Another device gives
+// ErrWrongTablet. It doesn't log in, so it doesn't end anyone's session.
+func Check(ctx context.Context, addr string, p *Pairing) error {
+	c, err := dialer(p).DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return err
+	}
+	return c.Close()
+}
+
+// Dial logs in to the tablet at addr.
+func Dial(ctx context.Context, addr string, p *Pairing) (*Client, error) {
+	dialer := dialer(p)
 	life, end := context.WithCancel(context.Background())
 	c := &Client{pairing: p, life: life, end: end, http: &http.Client{
 		Timeout: requestTimeout,

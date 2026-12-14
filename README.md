@@ -6,7 +6,7 @@
 
 ## q-cast
 
-Shows whether the tablet is plugged in, and casts its screen to your browser.
+Shows whether the tablet is plugged in or on your Wi-Fi, and casts its screen to your browser.
 
 Needs a desktop with top-bar icons, which Ubuntu has. On Ubuntu 24.04, 26.04 and 26.10, install it from
 the PPA, which also keeps it up to date:
@@ -36,6 +36,12 @@ For development, with the package or that setup in place:
 The first time, choose **Pair the tablet** in the menu or **Pair** in the notification, and type the
 PIN that the tablet shows. A pairing made with the `quaderno` tool below is used if there is one.
 q-cast keeps its own in `~/.config/q-cast/pairing.json`, readable only by you.
+
+**Over Wi-Fi:** once paired, the tablet also works without the cable when both are on the same network.
+The menu says "Tablet on Wi-Fi" while it is awake. Networks that keep devices apart, as many public ones do,
+may not work. Asleep, the tablet leaves the network after about a minute, unless its Wi-Fi settings say
+otherwise. Casting carries on once you wake it. Casting doesn't keep the tablet awake, so for a long
+presentation set a longer auto-sleep time on it.
 
 Quit q-cast before using the Python tools below: the tablet accepts one login at a time.
 

@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -20,12 +21,16 @@ import (
 	"github.com/abbyssoul/q-cast/internal/tablet"
 	"github.com/abbyssoul/q-cast/internal/usb"
 	"github.com/abbyssoul/q-cast/internal/web"
+	"github.com/abbyssoul/q-cast/internal/wifi"
 )
 
 var version = "dev" // set when building a release
 
 // trayWait leaves a desktop that is still starting the time to make room for icons.
 const trayWait = 15 * time.Second
+
+// wifiTimeout is for one request over Wi-Fi. The slowest measured took 1.3 s.
+const wifiTimeout = 8 * time.Second
 
 func main() {
 	showVersion := flag.Bool("version", false, "print the version and exit")
@@ -79,6 +84,17 @@ func run() error {
 		slog.Warn("no plug-in events, checking every few seconds instead", "error", err)
 	}
 
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return err
+	}
+	var wireless app.Wireless
+	if finder, err := wifi.Watch(ctx, filepath.Join(cache, "q-cast", "tablet-address")); err != nil {
+		slog.Warn("the tablet can be used over USB only", "error", err)
+	} else {
+		wireless = &overWiFi{Finder: finder, store: store}
+	}
+
 	tray := desktop.NewTray()
 	var pages *web.Server
 	open := func(url string) {
@@ -98,6 +114,7 @@ func run() error {
 		},
 		Paired:      func() bool { _, err := store.Load(); return err == nil },
 		Events:      events,
+		WiFi:        wireless,
 		Show:        tray.Show,
 		Plugged:     bus.Plugged,
 		Refused:     bus.Refused,
@@ -134,12 +151,21 @@ func connect(ctx context.Context, store tablet.Store) (app.Session, error) {
 	if err != nil {
 		return nil, explain(err)
 	}
+	c, err := login(ctx, addr, pairings)
+	if err != nil {
+		return nil, explain(err)
+	}
+	return session{c}, nil
+}
+
+// login tries the pairings in turn.
+func login(ctx context.Context, addr string, pairings []*tablet.Pairing) (*tablet.Client, error) {
 	// The quaderno tool may have paired this tablet after the app did.
 	var refused error
 	for _, p := range pairings {
 		c, err := tablet.Dial(ctx, addr, p)
 		if err == nil {
-			return session{c}, nil
+			return c, nil
 		}
 		if !errors.Is(err, tablet.ErrNotPaired) && !errors.Is(err, tablet.ErrWrongTablet) {
 			return nil, err
@@ -148,7 +174,50 @@ func connect(ctx context.Context, store tablet.Store) (app.Session, error) {
 			refused = err
 		}
 	}
-	return nil, explain(refused)
+	return nil, refused
+}
+
+// overWiFi finds the tablet on the local network and logs in.
+type overWiFi struct {
+	*wifi.Finder
+	store tablet.Store
+
+	mu   sync.Mutex
+	addr string // where the tablet answered last
+}
+
+func (w *overWiFi) Find(ctx context.Context) bool {
+	pairings, err := w.store.Load()
+	if err != nil {
+		return false // without a pairing there is nothing to look for
+	}
+	addr, ok := w.Finder.Find(ctx, pairings)
+	if ok {
+		w.mu.Lock()
+		w.addr = addr
+		w.mu.Unlock()
+	}
+	return ok
+}
+
+func (w *overWiFi) Connect(ctx context.Context) (app.Session, error) {
+	pairings, err := w.store.Load()
+	if err != nil {
+		return nil, explain(err)
+	}
+	w.mu.Lock()
+	addr := w.addr
+	w.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, wifiTimeout)
+	defer cancel()
+	c, err := login(ctx, addr, pairings)
+	if errors.Is(err, tablet.ErrNotPaired) {
+		return nil, &app.UserError{Text: "The tablet doesn't accept this computer any more. Plug it in to pair it again.", Err: err}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return wifiSession{session{c}}, nil
 }
 
 // pair brings up the USB link, pairs, and stores the pairing once it has worked.
@@ -184,6 +253,21 @@ func (s session) Screenshot(ctx context.Context) ([]byte, error) {
 		return nil, explain(err)
 	}
 	return b, err
+}
+
+// wifiSession gives up sooner: nothing tells that a tablet has left the network.
+type wifiSession struct{ session }
+
+func (s wifiSession) Battery(ctx context.Context) (int, error) {
+	ctx, cancel := context.WithTimeout(ctx, wifiTimeout)
+	defer cancel()
+	return s.session.Battery(ctx)
+}
+
+func (s wifiSession) Screenshot(ctx context.Context) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(ctx, wifiTimeout)
+	defer cancel()
+	return s.session.Screenshot(ctx)
 }
 
 // explain adds a next step to the problems that only the user can solve.

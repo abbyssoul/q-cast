@@ -154,11 +154,19 @@ func (w *world) get() world {
 		offered: w.offered, pairPages: w.pairPages, unpaired: w.unpaired}
 }
 
-func run(t *testing.T, s Settings, body func(*world, *App)) {
+func run(t *testing.T, s Settings, body func(*world, *App)) { runWith(t, s, nil, body) }
+
+func runWith(t *testing.T, s Settings, wifi *fakeWiFi, body func(*world, *App)) {
 	synctest.Test(t, func(t *testing.T) {
 		w := &world{events: make(chan struct{}, 1)}
 		count := func(n *int) func() { return func() { w.mu.Lock(); *n++; w.mu.Unlock() } }
+		var wireless Wireless
+		if wifi != nil {
+			wifi.w, wifi.events = w, make(chan struct{}, 1)
+			wireless = wifi
+		}
 		a := New(Deps{
+			WiFi:    wireless,
 			Find:    func() (string, bool) { w.mu.Lock(); defer w.mu.Unlock(); return w.id, w.id != "" },
 			Connect: w.connect, Events: w.events,
 			Show: func(v View) { w.mu.Lock(); w.view = v; w.mu.Unlock() },
@@ -198,16 +206,16 @@ func expect(t *testing.T, w *world, s State, status string) {
 func TestPlugInAndOut(t *testing.T) {
 	run(t, DefaultSettings, func(w *world, a *App) {
 		w.modeReset = true
-		expect(t, w, Absent, "No tablet plugged in")
+		expect(t, w, Absent, "No tablet found")
 		w.plug("1")
 		time.Sleep(10 * time.Second)
-		expect(t, w, Connected, "Tablet connected, battery 92%")
+		expect(t, w, Connected, "Connected over USB, battery 92%")
 		if g := w.get(); g.told != 1 || g.connects != 1 {
 			t.Errorf("told %d times, connected %d times, want once: changing mode isn't plugging in", g.told, g.connects)
 		}
 		w.plug("")
 		time.Sleep(2900 * time.Millisecond)
-		expect(t, w, Absent, "No tablet plugged in")
+		expect(t, w, Absent, "No tablet found")
 		if w.get().removed != 1 {
 			t.Error("the notification wasn't taken away")
 		}
@@ -231,7 +239,7 @@ func TestAlreadyPluggedIn(t *testing.T) {
 		done := make(chan struct{})
 		go func() { a.Run(ctx); close(done) }()
 		time.Sleep(5 * time.Second)
-		expect(t, w, Connected, "Tablet connected, battery 92%")
+		expect(t, w, Connected, "Connected over USB, battery 92%")
 		cancel()
 		<-done
 	})
@@ -249,13 +257,13 @@ func TestCastingSurvivesReplug(t *testing.T) {
 		time.Sleep(5 * time.Second)
 		a.StartCasting()
 		time.Sleep(time.Second)
-		expect(t, w, Casting, "Casting, battery 92%")
+		expect(t, w, Casting, "Casting over USB, battery 92%")
 		if ok, err := watch(); !ok {
 			t.Errorf("no picture: %v", err)
 		}
 		w.plug("")
 		time.Sleep(3 * time.Second)
-		expect(t, w, Absent, "Tablet unplugged, casting is paused")
+		expect(t, w, Absent, "No tablet found, casting is paused")
 		for range 3 { // the first answers may say that contact was lost
 			_, _ = watch()
 			time.Sleep(time.Second)
@@ -273,7 +281,7 @@ func TestCastingSurvivesReplug(t *testing.T) {
 		}
 		a.StopCasting()
 		time.Sleep(time.Second)
-		expect(t, w, Connected, "Tablet connected, battery 92%")
+		expect(t, w, Connected, "Connected over USB, battery 92%")
 		if w.get().pages != 1 {
 			t.Errorf("%d pages opened, want 1", w.get().pages)
 		}
@@ -284,13 +292,13 @@ func TestWithoutAutoConnect(t *testing.T) {
 	run(t, Settings{}, func(w *world, a *App) {
 		w.plug("1")
 		time.Sleep(time.Minute)
-		expect(t, w, Plugged, "Tablet plugged in")
+		expect(t, w, Available, "Tablet plugged in")
 		if g := w.get(); g.connects != 0 || g.told != 0 {
 			t.Errorf("connected %d times and told %d times, against the settings", g.connects, g.told)
 		}
 		a.StartCasting()
 		time.Sleep(3 * time.Second)
-		expect(t, w, Casting, "Casting, battery 92%")
+		expect(t, w, Casting, "Casting over USB, battery 92%")
 	})
 }
 
@@ -313,7 +321,7 @@ func TestProblems(t *testing.T) {
 		w.refuse = nil
 		w.mu.Unlock()
 		time.Sleep(time.Minute)
-		expect(t, w, Connected, "Tablet connected, battery 92%")
+		expect(t, w, Connected, "Connected over USB, battery 92%")
 	})
 }
 
@@ -332,7 +340,7 @@ func TestLostContactIsNoticed(t *testing.T) {
 		w.broken = false
 		w.mu.Unlock()
 		time.Sleep(time.Minute)
-		expect(t, w, Connected, "Tablet connected, battery 92%")
+		expect(t, w, Connected, "Connected over USB, battery 92%")
 	})
 }
 
@@ -351,7 +359,7 @@ func TestAsleepTabletStaysConnected(t *testing.T) {
 			t.Errorf("the page isn't told: %+v", u)
 		}
 		time.Sleep(time.Second)
-		expect(t, w, Casting, "Casting, battery 92%")
+		expect(t, w, Casting, "Casting over USB, battery 92%")
 		if w.get().connects != 1 {
 			t.Error("connected again for no reason")
 		}
@@ -364,7 +372,7 @@ func TestUnplugWhileConnecting(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 		w.plug("")
 		time.Sleep(5 * time.Second)
-		expect(t, w, Absent, "No tablet plugged in")
+		expect(t, w, Absent, "No tablet found")
 	})
 }
 

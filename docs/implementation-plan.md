@@ -4,7 +4,7 @@ How the [goals](goals.md) and [user stories](user-stories/README.md) get built.
 
 ## What we know about the tablet
 
-Measured on a Quaderno A5 Gen 2 (FMVDP51), firmware 2.2.09.11030FP, over USB.
+Measured on a Quaderno A5 Gen 2 (FMVDP51), firmware 2.2.09.11030FP, over USB unless it says Wi-Fi.
 
 | Fact | Effect on the design |
 |---|---|
@@ -19,6 +19,11 @@ Measured on a Quaderno A5 Gen 2 (FMVDP51), firmware 2.2.09.11030FP, over USB.
 | It doesn't hand out network addresses | Needs a NetworkManager profile, or the link drops after a few minutes |
 | It shows a pairing PIN for about 2 minutes (valid after 115 s, refused after 130 s) | Stop waiting after 2 minutes, and offer a new PIN |
 | Pairing another program doesn't end earlier pairings | q-cast keeps its own pairing and leaves the `quaderno` tool's alone |
+| Wi-Fi: a picture takes 319 to 346 ms, against 314 ms over USB (medians of 40, home network) | Casting works the same way over both |
+| Wi-Fi: it announces itself as `_dp_fujitsu._tcp`. Reading its certificate takes about 0.1 s and needs no login | Check that it is the paired tablet before showing it |
+| Wi-Fi: asleep it answers for about a minute with black pictures, then leaves the network without saying so. Requests don't prevent that (with its setting to keep Wi-Fi during sleep on "never") | Announcements alone don't show that it is there. Check from time to time |
+| Wi-Fi: with auto-sleep at 3 minutes it fell asleep by itself, both idle with a check every 30 seconds and while casting | The checks don't keep it awake. Casting without touching it needs a longer auto-sleep |
+| Wi-Fi: address lookups by multicast sometimes fail for 15 seconds or more while the tablet answers directly (home network) | Remember its address |
 | TLS 1.2 with a self-signed 2048-bit certificate | Go's standard library connects. Accept only the certificate saved at pairing |
 
 ## Design
@@ -41,6 +46,7 @@ the two system files it needs.
 | Package | Job |
 |---|---|
 | `internal/usb` | Detect plug and unplug, switch the tablet to network mode, find its address |
+| `internal/wifi` | Find the paired tablet on the local network |
 | `internal/tablet` | Pairing, login and API calls. The only code that talks to the tablet |
 | `internal/cast` | Take screenshots while someone is watching |
 | `internal/files` | Upload, download and backup |
@@ -48,7 +54,7 @@ the two system files it needs.
 | `internal/desktop` | Top-bar icon, notifications, file picker |
 | `internal/web` | Pages for casting, browsing files and typing the PIN |
 
-`usb`, `tablet`, `cast` and `files` must not depend on `desktop`. That keeps
+`usb`, `wifi`, `tablet`, `cast` and `files` must not depend on `desktop`. That keeps
 [headless casting](user-stories/13-headless-casting.md) possible.
 
 ### Choices
@@ -60,8 +66,19 @@ the two system files it needs.
 - **Plug-in detection:** udev events, which an ordinary user can receive. The app also looks
   once at start and after the computer wakes.
 
+- **Finding the tablet on Wi-Fi:** Avahi, which Ubuntu's desktop has, over D-Bus. q-cast also
+  tries the address at which the tablet answered last, if the computer is on a network with such addresses.
+- **When to connect:** on plug-in over USB, but over Wi-Fi only while casting. Otherwise one short check
+  every 30 seconds, or every 10 while the tablet is away. A tablet that appears on Wi-Fi gives no
+  notification, since that happens each time it wakes.
+- **USB or Wi-Fi:** USB when the cable is in. Plugging in doesn't interrupt casting over Wi-Fi, and
+  unplugging carries on over Wi-Fi.
+
 ### Protecting the user
 
+- Only the device with the certificate from pairing gets a login, or anything else. Another tablet on the
+  network is contacted at most every 10 minutes, unless announcements change, and never shown.
+- Pairing works over USB only: the tablet does it over plain HTTP, which a shared network shouldn't see.
 - The local pages listen on this computer only, and need a random key that changes at every
   start. The Python viewer lacks this key, so other users of the same computer can open it.
 - The key never appears in an address, because other users can see addresses on the browser's
@@ -134,15 +151,17 @@ Stories [03](user-stories/03-pair-tablet.md), [08](user-stories/08-install-packa
 Packaging comes this early because it replaces the manual setup step, which nobody else
 should have to do.
 
-### Wi-Fi (after M2, before M3)
+### Wi-Fi (done 2026-12-15)
 
 Story [12](user-stories/12-use-over-wifi.md). Moved forward on 2026-12-14, once the Python viewer had cast
-over a home network. Pairing, login and casting stay the same. What is missing:
+over a home network. Pairing, login and casting stay the same.
 
-- [ ] Find the paired tablet on the network, and check that it is the right one
-- [ ] Show a tablet that is available without being plugged in
-- [ ] Decide when to connect, so that the tablet can sleep and its battery lasts
-- [ ] Measure speed over Wi-Fi
+- [x] Find the paired tablet on the network, and check that it is the right one
+- [x] Show a tablet that is available without being plugged in
+- [x] Decide when to connect, so that the tablet can sleep and its battery lasts ([choices](#choices))
+- [x] Measure speed over Wi-Fi: as fast as USB
+- [x] Tried on the tablet: casting resumes by itself after waking, plugging in doesn't interrupt it, and
+      after unplugging it carries on over Wi-Fi 2 seconds later
 - [x] Try document actions on the tablet: they work ([results](#cast-from-the-tablet-after-wi-fi-before-m3))
 
 ### Cast from the tablet (after Wi-Fi, before M3)

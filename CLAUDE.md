@@ -25,7 +25,7 @@ That isn't a fault in the code.
 
 ## Rules for the code
 
-- `usb`, `tablet`, `cast`, `web` and `app` must not import `desktop`. Headless casting depends on it.
+- `usb`, `wifi`, `tablet`, `cast`, `web` and `app` must not import `desktop`. Headless casting depends on it.
 - The tablet accepts **one login at a time**. Everything goes through the one `tablet.Client`.
 - In `app.App`, fields marked "owned by Run" are touched only through `post`.
 - Errors the user can fix are `app.UserError`, with the next step in the text. Others are retried.
@@ -86,4 +86,4 @@ folders don't work alongside the network link (they do), and that GPL-3 was unav
 ## Not checked yet
 
 - Copying into the tablet's `Import` folder while q-cast is connected.
-- Wi-Fi in q-cast itself. Only `quadcast.py --wifi` has been used, by the user, on a home network.
+- Wi-Fi on anything but a home network, and with the tablet set to keep Wi-Fi on during sleep.
