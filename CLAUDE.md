@@ -17,6 +17,7 @@ Go, GPL-3.0-or-later, deb through a PPA first: these are settled.
 CGO_ENABLED=0 go build ./cmd/q-cast      # must build without C
 go vet ./... && go test -race ./...
 scripts/hwtest.py                        # drive the real app: menu, clicks, timeline (run it for help)
+strace -f -e trace=connect -o FILE CMD   # what the app contacts; needs no root
 .venv/bin/quaderno --help                # reference tool in Python, still needed for files
 ```
 
@@ -53,6 +54,21 @@ test fail, then fix the code.
   - Listen for everything at once with `scripts/hwtest.py watch`, for 5 minutes or more. Separate short
     timeouts one after another ran out before the user got to them.
   - Say whether anything will be sent to or changed on the tablet.
+  - Ask first for the tablet settings the test depends on, such as auto-sleep and keeping Wi-Fi on during
+    sleep. For timing, ask the user not to touch the tablet: an unmentioned touch made a 25-minute
+    measurement useless. To wait less, ask to shorten a setting (auto-sleep to 3 minutes), and to set it
+    back afterwards.
+- `hwtest.py start` while the screen is locked warns that the desktop shows no top-bar icons. That's
+  expected: GNOME removes them while locked.
+
+### Over Wi-Fi
+
+- Only the home network has been used. The tablet and computer must both be on it: ask, since the user
+  isn't always at home.
+- Lookups through Avahi fail now and then, sometimes for 15 seconds or more, while the tablet answers
+  directly. Repeating a check in a loop keeps Avahi's memory warm and hides that: also test a first try
+  after 2 minutes or more of quiet.
+- `avahi-browse -rtp _dp_fujitsu._tcp` shows the tablet. Its output has addresses, so don't paste it.
 
 ## Checking claims
 
@@ -74,6 +90,9 @@ folders don't work alongside the network link (they do), and that GPL-3 was unav
 - A milestone is done when it has worked on the real tablet, its story criteria are ticked or explained,
   and the plan says what was measured and what is left.
 - The user commits and pushes. Don't commit unless asked. Mention new files, since `git commit -a` skips them.
+- Releases follow [docs/releasing.md](docs/releasing.md). The user tags, signs and uploads.
+- Waits outside our control run in the background, and aren't polled: the PPA takes up to 2 hours to
+  offer a new version, and the 26.10 mirror can take 10 minutes or more for one install.
 
 ## Shell
 
@@ -81,9 +100,14 @@ folders don't work alongside the network link (they do), and that GPL-3 was unav
   functions or a script file instead of commands stored in variables.
 - `pgrep -f NAME` also matches the command that runs it. Use `pgrep -x`.
 - Put things that need approval (installing, changing USB mode, removing files) in their own command.
-  Mixed with other work, the whole command is refused.
+  Mixed with other work, the whole command is refused. That includes `rm` of temporary files: it happened
+  twice in one session.
+- Ubuntu's container images leave out manuals and docs, so `dpkg -V` reports them missing. That's
+  expected. `docker.io/library/ubuntu:26.10` with podman works for install tests.
 
 ## Not checked yet
 
 - Copying into the tablet's `Import` folder while q-cast is connected.
 - Wi-Fi on anything but a home network, and with the tablet set to keep Wi-Fi on during sleep.
+- Wi-Fi with the installed package (0.1.2 was released without it, by the user's choice).
+- Pairing while the tablet is asleep, and unplugging it while it shows the PIN.
