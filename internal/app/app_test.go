@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -11,6 +12,7 @@ import (
 )
 
 type fakeSession struct {
+	noDocuments
 	w      *world
 	closed bool
 	end    chan struct{}
@@ -157,6 +159,10 @@ func (w *world) get() world {
 func run(t *testing.T, s Settings, body func(*world, *App)) { runWith(t, s, nil, body) }
 
 func runWith(t *testing.T, s Settings, wifi *fakeWiFi, body func(*world, *App)) {
+	runMenu(t, s, wifi, nil, body)
+}
+
+func runMenu(t *testing.T, s Settings, wifi *fakeWiFi, menu *fakeMenu, body func(*world, *App)) {
 	synctest.Test(t, func(t *testing.T) {
 		w := &world{events: make(chan struct{}, 1)}
 		count := func(n *int) func() { return func() { w.mu.Lock(); *n++; w.mu.Unlock() } }
@@ -183,6 +189,9 @@ func runWith(t *testing.T, s Settings, wifi *fakeWiFi, body func(*world, *App)) 
 			OpenPage: count(&w.pages), OpenPairing: count(&w.pairPages),
 			Save: func(s Settings) error { w.mu.Lock(); w.saved = s; w.mu.Unlock(); return nil },
 		}, s, DefaultTiming)
+		if menu != nil {
+			a.deps.Menu, a.deps.Address = menu, func() netip.Addr { return netip.MustParseAddr("192.0.2.7") }
+		}
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})
 		go func() { a.Run(ctx); close(done) }()

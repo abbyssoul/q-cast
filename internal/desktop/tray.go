@@ -29,7 +29,7 @@ type Tray struct {
 }
 
 type items struct {
-	status, pair, cast, page, retry, auto, notify, quit *systray.MenuItem
+	status, pair, cast, page, retry, auto, notify, menu, quit *systray.MenuItem
 }
 
 // NewTray returns a tray that isn't visible yet.
@@ -69,7 +69,18 @@ func (t *Tray) draw() {
 	visible(m.retry, v.CanRetry)
 	check(m.auto, v.Settings.AutoConnect)
 	check(m.notify, v.Settings.Notify)
+	check(m.menu, v.Settings.TabletMenu)
+	if v.Removing {
+		m.menu.SetTitle(menuTitle + " (removing...)")
+		m.menu.SetTooltip("The entries go once the tablet is on Wi-Fi or connected.")
+	} else {
+		m.menu.SetTitle(menuTitle)
+		m.menu.SetTooltip("Needs Wi-Fi. Adds an entry to the menu of each document on the tablet.")
+	}
 }
+
+// menuTitle is the setting for the tablet's own menu.
+const menuTitle = "Add \"Start casting\" to the tablet"
 
 func enable(i *systray.MenuItem, on bool) {
 	if on {
@@ -111,6 +122,7 @@ func (t *Tray) Run(a Actions, stop <-chan struct{}) {
 		systray.AddSeparator()
 		m.auto = systray.AddMenuItemCheckbox("Connect when plugged in", "", true)
 		m.notify = systray.AddMenuItemCheckbox("Show notifications", "", true)
+		m.menu = systray.AddMenuItemCheckbox(menuTitle, "", false)
 		systray.AddSeparator()
 		m.quit = systray.AddMenuItem("Quit", "")
 		t.mu.Lock()
@@ -155,6 +167,8 @@ func (t *Tray) handle(m *items, a Actions, stop <-chan struct{}) {
 			a.Change(func(s *app.Settings) { s.AutoConnect = !s.AutoConnect })
 		case <-m.notify.ClickedCh:
 			a.Change(func(s *app.Settings) { s.Notify = !s.Notify })
+		case <-m.menu.ClickedCh:
+			a.Change(func(s *app.Settings) { s.TabletMenu = !s.TabletMenu })
 		case <-redraw:
 			t.mu.Lock()
 			t.draw()

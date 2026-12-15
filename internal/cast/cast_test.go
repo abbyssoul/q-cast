@@ -45,7 +45,13 @@ func TestOnlyWhenWatched(t *testing.T) {
 		if u := wait(c, 0); string(u.Picture) != "a" {
 			t.Errorf("no picture: %+v", u)
 		}
+		if !c.Watched() {
+			t.Error("not watched just after a page asked")
+		}
 		time.Sleep(idleAfter + time.Second)
+		if c.Watched() {
+			t.Error("still watched after the page was closed")
+		}
 		n := shots.Load()
 		time.Sleep(time.Minute)
 		if shots.Load() != n {

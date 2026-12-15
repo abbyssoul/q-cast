@@ -66,6 +66,13 @@ func (c *Caster) set(on bool) {
 	c.notify()
 }
 
+// Watched reports whether a page is showing the casting, or was a moment ago.
+func (c *Caster) Watched() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.on && (c.viewers > 0 || time.Since(c.lastSeen) < idleAfter)
+}
+
 // Wait returns when there is a picture other than number after, or something
 // else to tell the viewer, or ctx ends.
 func (c *Caster) Wait(ctx context.Context, after int) Update {

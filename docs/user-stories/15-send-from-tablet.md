@@ -18,7 +18,7 @@ that the document is saved on my computer without my going to it.
 ## Notes
 
 - Builds on document actions, described in the
-  [implementation plan](../implementation-plan.md#cast-from-the-tablet-after-wi-fi-before-m3). Tried on the tablet, and works
+  [implementation plan](../implementation-plan.md#cast-from-the-tablet-done-2026-12-15). Tried on the tablet, and works
   over Wi-Fi.
 - The entry is under `...`, page 2, **Communication**. Where it appears can't be chosen.
 - If the computer is out of reach, the tablet shows its own error message, not ours.

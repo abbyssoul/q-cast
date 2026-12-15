@@ -294,6 +294,29 @@ func (f *Finder) remember(addr string) {
 	}
 }
 
+// Local returns this computer's address on the network where the tablet answered
+// last, if the computer is on that network now. The tablet can reach it there.
+// Only IPv4 addresses are returned: the tablet's menu was tried only with those.
+func (f *Finder) Local() netip.Addr {
+	f.mu.Lock()
+	last := f.last
+	f.mu.Unlock()
+	if last == "" || !f.local(last) {
+		return netip.Addr{}
+	}
+	// A UDP socket sends nothing when it connects: it only picks the route.
+	c, err := net.Dial("udp", last)
+	if err != nil {
+		return netip.Addr{}
+	}
+	defer c.Close()
+	a, err := netip.ParseAddrPort(c.LocalAddr().String())
+	if err != nil || !a.Addr().Unmap().Is4() {
+		return netip.Addr{}
+	}
+	return a.Addr().Unmap()
+}
+
 // onLocalNetwork reports whether the computer is on a network with such addresses.
 // On any other network the address means nothing.
 func onLocalNetwork(addr string) bool {

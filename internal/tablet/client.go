@@ -175,8 +175,13 @@ func (c *Client) session() (cookie string, logins int) {
 
 // get reads path, logging in again once if the session has ended.
 func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
+	return c.call(ctx, http.MethodGet, path, nil)
+}
+
+// call sends a request, logging in again once if the session has ended.
+func (c *Client) call(ctx context.Context, method, path string, body any) ([]byte, error) {
 	cookie, logins := c.session()
-	b, _, err := c.send(ctx, http.MethodGet, path, nil, cookie)
+	b, _, err := c.send(ctx, method, path, body, cookie)
 	var se *StatusError
 	if !errors.As(err, &se) || se.Status != http.StatusUnauthorized {
 		return b, err
@@ -185,7 +190,7 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 		return nil, err
 	}
 	cookie, _ = c.session()
-	b, _, err = c.send(ctx, http.MethodGet, path, nil, cookie)
+	b, _, err = c.send(ctx, method, path, body, cookie)
 	return b, err
 }
 

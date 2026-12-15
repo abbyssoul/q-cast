@@ -13,6 +13,9 @@ import (
 type Settings struct {
 	AutoConnect bool `json:"auto_connect"` // connect as soon as the tablet is plugged in
 	Notify      bool `json:"notify"`       // say so when the tablet is plugged in
+	// TabletMenu puts "Start casting" in the menu of each document on the tablet.
+	// It changes the documents' attributes, so it is off until the user turns it on.
+	TabletMenu bool `json:"tablet_menu"`
 }
 
 // DefaultSettings apply until the user changes something.

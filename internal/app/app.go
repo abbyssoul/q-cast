@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"sync"
 	"time"
 
 	"github.com/abbyssoul/q-cast/internal/cast"
+	"github.com/abbyssoul/q-cast/internal/tabletmenu"
 )
 
 const (
@@ -54,6 +56,9 @@ type View struct {
 	CanRetry bool // connecting again on request makes sense
 	CanPair  bool // pairing is needed or under way
 	Settings Settings
+	// Removing: the tablet's menu still has entries that are to be removed. That
+	// needs a connection.
+	Removing bool
 }
 
 // Session is a connection to the tablet. A UserError from it means the connection
@@ -62,6 +67,21 @@ type Session interface {
 	Battery(context.Context) (int, error)
 	Screenshot(context.Context) ([]byte, error)
 	Close()
+	tabletmenu.Tablet
+}
+
+// Menu keeps "Start casting" in the menu of the documents on the tablet.
+// *tabletmenu.Menu provides it.
+type Menu interface {
+	// Set opens or closes the port that the tablet rings. addr is this computer's
+	// address on the tablet's network, if known.
+	Set(on bool, addr netip.Addr)
+	// Due reports whether Update has work to do.
+	Due(on bool) bool
+	// Pending reports whether entries remain to be removed.
+	Pending(on bool) bool
+	// Update adds or removes the entries. It may take a minute.
+	Update(ctx context.Context, t tabletmenu.Tablet, on bool) error
 }
 
 // UserError is a problem that only the user can solve, so trying again by itself
@@ -108,6 +128,11 @@ type Deps struct {
 	OpenPage    func()            // open the casting page
 	OpenPairing func()            // open the pairing page
 	Save        func(Settings) error
+
+	// Menu may be nil. Address returns this computer's address on the network
+	// where the tablet was last seen, or an invalid one.
+	Menu    Menu
+	Address func() netip.Addr
 }
 
 // Timing can be shortened in tests.
@@ -120,6 +145,7 @@ type Timing struct {
 	PIN        time.Duration // how long to wait for the PIN
 	Search     time.Duration // look for the tablet on Wi-Fi this often
 	Check      time.Duration // check that it is still there this often
+	Menu       time.Duration // try again this long after updating the menu failed
 }
 
 // DefaultTiming suits a real tablet: changing mode takes it about a second.
@@ -129,6 +155,7 @@ var DefaultTiming = Timing{
 	PIN: 2 * time.Minute, // the tablet closes the PIN after 115 to 130 s
 	// Searching costs a sleeping tablet nothing. A check is one short connection.
 	Search: 10 * time.Second, Check: 30 * time.Second,
+	Menu: time.Minute,
 }
 
 // App holds the state. All fields below "owned by Run" are touched only by the
@@ -164,6 +191,9 @@ type App struct {
 	pairing   context.CancelCauseFunc // set while pairing
 	pairID    string                  // ID of the tablet that shows a PIN
 	shown     *View
+	menuStop  context.CancelFunc // set while the tablet's menu is updated
+	menuOn    bool               // what that update is doing: adding or removing
+	menuAt    time.Time          // when to try updating it again after a failure
 
 	// Shared with the casting goroutine.
 	mu      sync.Mutex
@@ -200,6 +230,27 @@ func (a *App) StartCasting() {
 			return
 		}
 		if a.startCasting() {
+			a.deps.OpenPage()
+		}
+	})
+}
+
+// StartFromTablet turns casting on when the user asks on the tablet. A page opens
+// unless one is showing the casting already.
+func (a *App) StartFromTablet() {
+	a.post(func() {
+		watched := a.casting && a.Caster.Watched()
+		a.casting = true
+		a.Caster.Start()
+		if a.plugged || a.nearby {
+			a.connect()
+		} else {
+			// The tablet has just asked over the network, so look for it now
+			// rather than at the next search.
+			a.setMissing("Connecting to the tablet...")
+			a.wifiAt, a.lookAgain = time.Time{}, a.looking
+		}
+		if !watched {
 			a.deps.OpenPage()
 		}
 	})
@@ -284,6 +335,7 @@ func (a *App) Run(ctx context.Context) {
 			f()
 		}
 		a.lookWiFi()
+		a.tendMenu()
 		a.show()
 		timer.Reset(a.nextLook())
 	}
@@ -300,6 +352,9 @@ func (a *App) nextLook() time.Duration {
 	}
 	if a.searching() {
 		next = min(next, time.Until(a.wifiAt))
+	}
+	if !a.menuAt.IsZero() {
+		next = min(next, time.Until(a.menuAt))
 	}
 	return max(next, time.Millisecond)
 }
@@ -438,6 +493,58 @@ func (a *App) leaveWiFi() {
 	if a.plugged && a.settings.AutoConnect {
 		a.connect()
 	}
+}
+
+// tendMenu keeps the entries in the tablet's menu up to date. Over Wi-Fi it
+// connects for that, and leaves again when done, unless casting.
+func (a *App) tendMenu() {
+	if a.deps.Menu == nil {
+		return
+	}
+	on := a.settings.TabletMenu
+	var addr netip.Addr
+	if on && a.deps.Address != nil {
+		addr = a.deps.Address()
+	}
+	a.deps.Menu.Set(on, addr)
+	if a.menuStop != nil {
+		if a.menuOn != on {
+			a.menuStop() // the user changed their mind; it starts again when it ends
+		}
+		return
+	}
+	if !a.menuAt.IsZero() && time.Now().Before(a.menuAt) || !a.deps.Menu.Due(on) {
+		return
+	}
+	a.menuAt = time.Time{}
+	a.mu.Lock()
+	s := a.session
+	a.mu.Unlock()
+	if s == nil {
+		// Over USB the user decides when to connect. Over Wi-Fi q-cast connects
+		// only when there is a reason, and this is one.
+		if !a.plugged && a.nearby && a.failure == nil {
+			a.connect()
+		}
+		return
+	}
+	ctx, stop := context.WithCancel(a.ctx)
+	a.menuStop, a.menuOn = stop, on
+	go func() {
+		err := a.deps.Menu.Update(ctx, s, on)
+		stopped := ctx.Err() != nil // on purpose, not a failure
+		a.post(func() {
+			stop()
+			a.menuStop = nil
+			if err != nil && !stopped {
+				slog.Warn("the tablet's menu wasn't updated", "error", err)
+				a.menuAt = time.Now().Add(a.timing.Menu)
+			}
+			if !a.casting && a.link == overWiFi && a.hasSession() {
+				a.leaveWiFi()
+			}
+		})
+	}()
 }
 
 // connect starts connecting, unless that is done or under way.
@@ -610,6 +717,7 @@ func (a *App) picture(ctx context.Context) ([]byte, error) {
 
 func (a *App) show() {
 	v := View{Casting: a.casting, Settings: a.settings, CanCast: a.plugged || a.nearby}
+	v.Removing = a.deps.Menu != nil && a.deps.Menu.Pending(a.settings.TabletMenu)
 	var ue *UserError
 	switch {
 	case a.hasSession():

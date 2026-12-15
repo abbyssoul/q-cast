@@ -53,8 +53,9 @@ the two system files it needs.
 | `internal/app` | Current state, settings, and what each action does |
 | `internal/desktop` | Top-bar icon, notifications, file picker |
 | `internal/web` | Pages for casting, browsing files and typing the PIN |
+| `internal/tabletmenu` | Entries in the tablet's document menu, and the port they ring |
 
-`usb`, `wifi`, `tablet`, `cast` and `files` must not depend on `desktop`. That keeps
+`usb`, `wifi`, `tablet`, `tabletmenu`, `cast` and `files` must not depend on `desktop`. That keeps
 [headless casting](user-stories/13-headless-casting.md) possible.
 
 Keep OS-specific code (`sysfs`, netlink/udev, `termios`, Avahi, D-Bus, `xdg-open`, portals) inside
@@ -167,9 +168,9 @@ over a home network. Pairing, login and casting stay the same.
 - [x] Measure speed over Wi-Fi: as fast as USB
 - [x] Tried on the tablet: casting resumes by itself after waking, plugging in doesn't interrupt it, and
       after unplugging it carries on over Wi-Fi 2 seconds later
-- [x] Try document actions on the tablet: they work ([results](#cast-from-the-tablet-after-wi-fi-before-m3))
+- [x] Try document actions on the tablet: they work ([results](#cast-from-the-tablet-done-2026-12-15))
 
-### Cast from the tablet (after Wi-Fi, before M3)
+### Cast from the tablet (done 2026-12-15)
 
 Story [16](user-stories/16-cast-from-tablet.md). Also the groundwork for sending documents from the tablet
 ([story 15](user-stories/15-send-from-tablet.md)), which follows after M3.
@@ -192,15 +193,45 @@ Tried on 2026-12-14 with throwaway documents, over a home network:
 | Notes? | Work like documents |
 
 Adding or removing entries doesn't change the document's revision, so it won't look like an edit to the
-backup. Not tested: an error or slow answer from the computer, and adding entries to hundreds of
-documents.
+backup.
 
-To build:
+Tried on 2026-12-15 with 20 throwaway documents and one test note, over the home network (and a phone
+hotspot for reading only):
 
-- [ ] Add the entries to documents, including new ones and copies, and remove them when turned off
-- [ ] Rewrite them when the computer's number changes
-- [ ] Receive the requests, and start casting
-- [ ] A setting to turn it on and off
+| Question | Result |
+|---|---|
+| Writing an attribute | Replaces all of it ([Sony's reference](https://github.com/DPT-RP1/DigitalPaperApp/blob/e0aae9e68325caa2dc3f42e4e013d2e39dac4b1c/doc/endpoints.json) says so too). Read, keep the others' entries, write back: both showed |
+| Can q-cast see which documents have entries? | No: the list of documents has no attributes. q-cast remembers which it has done |
+| Speed | Reading 48 ms, writing 62 ms per document at home; 2 or 4 at once is no faster. Reading on the hotspot: 156 ms. All 234 documents were done in under 75 s by the app |
+| Changed while open? | The open document's menu shows the change without reopening it |
+| New note | Shows up as a new ID in the list, and as the open document in `/viewer/status/current_viewing` |
+| Answer 200 | Our message. 403 or 500: nothing at all, also not our failure message. Slow: the tablet waits with input blocked, and gives up after 30 s with 50B003 |
+| Nothing listening | The tablet's own 50B003, "Unable to connect to the server" |
+| Tapped right after waking | 50B002, "Unable to connect to the Wi-Fi network". Works again once Wi-Fi is back |
+| The request | Comes from the tablet's own address, which answers with the paired certificate (40 to 180 ms to check). Body: the document's path and page, and the serial number |
+| Tablet's own address from the API | No: `/system/status/wifi_state` doesn't give it |
+
+Built:
+
+- [x] Add the entries to documents, the open one first, then the most recently read. New ones and copies
+      are found when the list is checked: after connecting, and every 10 minutes while the tablet is around
+- [x] Remove them when turned off, now or at the next connection. The menu shows "(removing...)" meanwhile
+- [x] Rewrite them when the computer's number changes (unit tests only)
+- [x] Receive the requests on a port that is open only while the setting is on, on the computer's address on
+      the tablet's network. Act only if the paired tablet answers at the sending address
+- [x] Start casting, without a second page if one is showing; stop casting
+- [x] A setting to turn it on and off: **Add "Start casting" to the tablet**, off by default
+
+Tried with the app on the tablet: adding to all 234 documents, Start casting (page opened, casting within a
+second), Start again (no second page), Stop casting, a request with the right secret from another computer
+address (refused), and removing all entries again.
+
+The same with the installed package (0.1.2~rc.2, built as in [releasing](releasing.md), started from its app
+entry, menu clicked by hand): adding to 234 documents took 25 s including the login, then one browser tab for
+two taps of Start casting, Stop casting, and removing all entries in 29 s.
+
+Left, not tested on the tablet: a copy getting its entries at the next check, the computer's number changing
+(other network), entries surviving a restart of q-cast midway, and a firewall.
 
 Design rules:
 
@@ -224,7 +255,7 @@ Stories [05](user-stories/05-upload-files.md), [06](user-stories/06-download-fil
 
 ### Send from the tablet (after M3)
 
-Story [15](user-stories/15-send-from-tablet.md). Uses the [groundwork](#cast-from-the-tablet-after-wi-fi-before-m3)
+Story [15](user-stories/15-send-from-tablet.md). Uses the [groundwork](#cast-from-the-tablet-done-2026-12-15)
 from casting and the downloads from M3.
 
 - [ ] A second menu entry, which downloads the document to the chosen folder

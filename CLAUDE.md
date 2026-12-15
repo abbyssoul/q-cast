@@ -26,7 +26,7 @@ That isn't a fault in the code.
 
 ## Rules for the code
 
-- `usb`, `wifi`, `tablet`, `cast`, `web` and `app` must not import `desktop`. Headless casting depends on it.
+- `usb`, `wifi`, `tablet`, `tabletmenu`, `cast`, `web` and `app` must not import `desktop`. Headless casting depends on it.
 - Keep Linux-specific code (`sysfs`, netlink/udev, `termios`, Avahi, D-Bus, `xdg-open`, portals) inside `usb`, `wifi` and `desktop` behind OS-neutral interfaces, so post-1.0 macOS support only adds `*_darwin.go` files.
 - The tablet accepts **one login at a time**. Everything goes through the one `tablet.Client`.
 - In `app.App`, fields marked "owned by Run" are touched only through `post`.
@@ -112,3 +112,5 @@ folders don't work alongside the network link (they do), and that GPL-3 was unav
 - Wi-Fi on anything but a home network, and with the tablet set to keep Wi-Fi on during sleep.
 - Wi-Fi with the installed package (0.1.2 was released without it, by the user's choice).
 - Pairing while the tablet is asleep, and unplugging it while it shows the PIN.
+- The tablet's menu entries: a copy getting them at the 10-minute check, the computer's address changing,
+  and a firewall. Turning the setting on rewrites every document's menu: ask first.

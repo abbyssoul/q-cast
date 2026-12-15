@@ -15,10 +15,12 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -33,7 +35,10 @@ type fakeTablet struct {
 	session string
 	logins  int
 	screen  []byte
-	unknown bool // has forgotten the computer
+	unknown bool              // has forgotten the computer
+	docs    []string          // document IDs in listing order
+	attrs   map[string][]byte // attribute of each document as last written
+	viewing string
 }
 
 func newFake(t *testing.T) (*fakeTablet, *Pairing) {
@@ -91,9 +96,75 @@ func newFake(t *testing.T) (*fakeTablet, *Pairing) {
 	mux.HandleFunc("GET /system/controls/screen_shot2", private(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(f.screen)
 	}))
+	mux.HandleFunc("GET /documents2", private(f.list))
+	mux.HandleFunc("GET /documents/{id}/attribute", private(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		a, ok := f.attrs[r.PathValue("id")]
+		if !ok {
+			refuse(w, 404, "40401")
+			return
+		}
+		_, _ = w.Write(a)
+	}))
+	mux.HandleFunc("PUT /documents/{id}/attribute", private(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if _, ok := f.attrs[r.PathValue("id")]; !ok {
+			refuse(w, 404, "40401")
+			return
+		}
+		var a struct {
+			Entries    []json.RawMessage `json:"action_entry"`
+			Performers []json.RawMessage `json:"action_performer"`
+		}
+		b, _ := io.ReadAll(r.Body)
+		if json.Unmarshal(b, &a) != nil || a.Entries == nil || a.Performers == nil {
+			refuse(w, 400, "40001")
+			return
+		}
+		// The whole attribute is replaced: what isn't sent is gone.
+		f.attrs[r.PathValue("id")], _ = json.Marshal(a)
+		w.WriteHeader(204)
+	}))
+	mux.HandleFunc("GET /viewer/status/current_viewing", private(func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.viewing == "" {
+			fmt.Fprint(w, `{"views":[]}`)
+			return
+		}
+		fmt.Fprintf(w, `{"views":[{"entry_id":%q,"current_page":"1"}]}`, f.viewing)
+	}))
 	f.Server = httptest.NewTLSServer(mux)
 	t.Cleanup(f.Close)
 	return f, &Pairing{ClientID: "me", Key: key, Cert: f.Certificate().Raw}
+}
+
+// list pages through the documents as the tablet does.
+func (f *fakeTablet) list(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	offset, _ := strconv.Atoi(r.FormValue("offset"))
+	limit, _ := strconv.Atoi(r.FormValue("limit"))
+	var page []map[string]string
+	for i := offset; i < len(f.docs) && i < offset+limit; i++ {
+		page = append(page, map[string]string{"entry_id": f.docs[i], "reading_date": fmt.Sprintf("2026-12-%02dT10:00:00+1100", 1+i%28)})
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"entry_list": page, "count": len(f.docs)})
+}
+
+// add puts documents on the fake, without menu entries.
+func (f *fakeTablet) add(ids ...string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.attrs == nil {
+		f.attrs = map[string][]byte{}
+	}
+	for _, id := range ids {
+		f.docs = append(f.docs, id)
+		f.attrs[id] = []byte(`{"action_entry":[],"action_performer":[]}`)
+	}
 }
 
 func (f *fakeTablet) addr() string { return f.Listener.Addr().String() }

@@ -43,6 +43,17 @@ may not work. Asleep, the tablet leaves the network after about a minute, unless
 otherwise. Casting carries on once you wake it. Casting doesn't keep the tablet awake, so for a long
 presentation set a longer auto-sleep time on it.
 
+**Cast from the tablet:** tick **Add "Start casting" to the tablet** in the menu. q-cast then adds
+**Start casting** and **Stop casting** to the menu of every document on the tablet (`...`, page 2,
+**Communication**). New documents and copies get them at the next check, every 10 minutes while the tablet
+is awake. Casting shows the whole screen, so the entry on any document will do. It needs Wi-Fi, even with
+the cable in. Untick it to remove the entries again; that needs the tablet on Wi-Fi or plugged in. Entries other
+programs added are left alone. Remove them before uninstalling q-cast, or tapping them shows the tablet's
+error 50B003. The tablet sends plain HTTP to a port q-cast opens on your local network only while this is on,
+and q-cast acts only if the paired tablet answers at the sending address. A firewall that blocks incoming
+connections, such as `ufw` when enabled, stops it: the tablet then shows error 50B003. Right after waking,
+the tablet shows 50B002 until its Wi-Fi is back; tap again a few seconds later.
+
 Quit q-cast before using the Python tools below: the tablet accepts one login at a time.
 
 Tests: `go test -race ./...`. To try the app on a real desktop and tablet, see `scripts/hwtest.py`.

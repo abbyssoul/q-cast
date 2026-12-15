@@ -9,6 +9,7 @@ import (
 	"log"
 	"log/slog"
 	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -19,6 +20,7 @@ import (
 	"github.com/abbyssoul/q-cast/internal/app"
 	"github.com/abbyssoul/q-cast/internal/desktop"
 	"github.com/abbyssoul/q-cast/internal/tablet"
+	"github.com/abbyssoul/q-cast/internal/tabletmenu"
 	"github.com/abbyssoul/q-cast/internal/usb"
 	"github.com/abbyssoul/q-cast/internal/web"
 	"github.com/abbyssoul/q-cast/internal/wifi"
@@ -89,11 +91,29 @@ func run() error {
 		return err
 	}
 	var wireless app.Wireless
+	var address func() netip.Addr // of this computer, where the tablet can reach it
 	if finder, err := wifi.Watch(ctx, filepath.Join(cache, "q-cast", "tablet-address")); err != nil {
 		slog.Warn("the tablet can be used over USB only", "error", err)
 	} else {
 		wireless = &overWiFi{Finder: finder, store: store}
+		address = finder.Local
 	}
+
+	var a *app.App
+	menu, err := tabletmenu.New(filepath.Join(filepath.Dir(settingsPath), "tablet-menu.json"),
+		func(ctx context.Context, from netip.Addr) bool { return paired(ctx, store, from) },
+		func(act tabletmenu.Action) {
+			switch act {
+			case tabletmenu.Start:
+				a.StartFromTablet()
+			case tabletmenu.Stop:
+				a.StopCasting()
+			}
+		})
+	if err != nil {
+		slog.Warn("the tablet menu's state was lost", "error", err)
+	}
+	defer menu.Close()
 
 	tray := desktop.NewTray()
 	var pages *web.Server
@@ -103,7 +123,7 @@ func run() error {
 			bus.Tell("q-cast can't open your browser", err.Error())
 		}
 	}
-	a := app.New(app.Deps{
+	a = app.New(app.Deps{
 		Find: func() (string, bool) {
 			d, err := usb.System.Find()
 			return d.ID, err == nil
@@ -122,6 +142,8 @@ func run() error {
 		OpenPage:    func() { open(pages.CastURL()) },
 		OpenPairing: func() { open(pages.PairURL()) },
 		Save:        func(s app.Settings) error { return app.SaveSettings(settingsPath, s) },
+		Menu:        menu,
+		Address:     address,
 	}, settings, app.DefaultTiming)
 	if pages, err = web.Listen(a.Caster, a); err != nil {
 		return err
@@ -175,6 +197,20 @@ func login(ctx context.Context, addr string, pairings []*tablet.Pairing) (*table
 		}
 	}
 	return nil, refused
+}
+
+// paired reports whether the paired tablet answers at addr. It doesn't log in.
+func paired(ctx context.Context, store tablet.Store, addr netip.Addr) bool {
+	pairings, err := store.Load()
+	if err != nil {
+		return false
+	}
+	for _, p := range pairings {
+		if tablet.Check(ctx, netip.AddrPortFrom(addr, 8443).String(), p) == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // overWiFi finds the tablet on the local network and logs in.

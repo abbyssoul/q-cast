@@ -21,6 +21,7 @@ type fakeWiFi struct {
 }
 
 type wifiSession struct {
+	noDocuments
 	*fakeWiFi
 	closed chan struct{}
 }

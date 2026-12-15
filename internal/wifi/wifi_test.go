@@ -10,6 +10,7 @@ import (
 	"errors"
 	"math/big"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"sync/atomic"
@@ -139,6 +140,27 @@ func TestRememberedAddress(t *testing.T) {
 	}
 	if onLocalNetwork("203.0.113.5:8443") || onLocalNetwork("127.0.0.1:8443") || onLocalNetwork("") {
 		t.Error("took a foreign address for a local one")
+	}
+}
+
+func TestLocal(t *testing.T) {
+	f := newFinder(filepath.Join(t.TempDir(), "address"))
+	if f.Local().IsValid() {
+		t.Error("an address without knowing the tablet's")
+	}
+	f.local = func(string) bool { return true }
+	f.last = "127.0.0.1:8443"
+	if a := f.Local(); a != netip.MustParseAddr("127.0.0.1") {
+		t.Errorf("got %v", a)
+	}
+	f.last = "[::1]:8443"
+	if f.Local().IsValid() {
+		t.Error("an IPv6 address, which the tablet's menu wasn't tried with")
+	}
+	f.last = "127.0.0.1:8443"
+	f.local = func(string) bool { return false }
+	if f.Local().IsValid() {
+		t.Error("an address on a network the computer has left")
 	}
 }
 
