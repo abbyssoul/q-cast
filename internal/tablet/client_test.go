@@ -39,6 +39,7 @@ type fakeTablet struct {
 	docs    []string          // document IDs in listing order
 	attrs   map[string][]byte // attribute of each document as last written
 	viewing string
+	files   fakeFiles
 }
 
 func newFake(t *testing.T) (*fakeTablet, *Pairing) {
@@ -136,6 +137,7 @@ func newFake(t *testing.T) (*fakeTablet, *Pairing) {
 		}
 		fmt.Fprintf(w, `{"views":[{"entry_id":%q,"current_page":"1"}]}`, f.viewing)
 	}))
+	f.serveFiles(mux, private, refuse)
 	f.Server = httptest.NewTLSServer(mux)
 	t.Cleanup(f.Close)
 	return f, &Pairing{ClientID: "me", Key: key, Cert: f.Certificate().Raw}
@@ -143,6 +145,10 @@ func newFake(t *testing.T) (*fakeTablet, *Pairing) {
 
 // list pages through the documents as the tablet does.
 func (f *fakeTablet) list(w http.ResponseWriter, r *http.Request) {
+	if r.FormValue("entry_type") == "all" {
+		f.listAll(w, r)
+		return
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	offset, _ := strconv.Atoi(r.FormValue("offset"))

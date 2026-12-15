@@ -72,7 +72,7 @@ func (f *fakeWiFi) Connect(ctx context.Context) (Session, error) {
 	f.w.mu.Lock()
 	defer f.w.mu.Unlock()
 	f.w.open++
-	return &wifiSession{fakeWiFi: f, closed: make(chan struct{})}, nil
+	return &wifiSession{noDocuments: noDocuments{f.w.mem}, fakeWiFi: f, closed: make(chan struct{})}, nil
 }
 
 func (s *wifiSession) Battery(ctx context.Context) (int, error) { return 80, s.reach(ctx, s.closed) }

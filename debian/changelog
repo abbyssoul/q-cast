@@ -1,3 +1,16 @@
+q-cast (0.2.0) UNRELEASED; urgency=medium
+
+  * Send files: PDFs chosen in the desktop's file picker go to a folder on
+    the tablet. A name that is taken is skipped or kept under a new name;
+    nothing on the tablet is replaced.
+  * Browse files: a page lists the tablet's folders and documents, searches
+    them by name, and saves a document with its handwriting.
+  * "Start casting" can be added to the menu of each document on the tablet,
+    to start casting from there over Wi-Fi.
+  * A lost Wi-Fi connection is noticed within a minute, also when not casting.
+
+ -- Ivan Ryabov <abbyssoul@gmail.com>  Tue, 15 Dec 2026 22:30:00 +1100
+
 q-cast (0.1.2) UNRELEASED; urgency=medium
 
   * Casting over Wi-Fi: once paired over USB, the tablet is found on the same

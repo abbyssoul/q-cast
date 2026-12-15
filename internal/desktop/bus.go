@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -30,6 +32,7 @@ type Bus struct {
 	current uint32            // notification on screen, 0 if none
 	action  string            // what a click on it does
 	actions map[string]func() // what the buttons do
+	saved   string            // path of the file a "folder" button shows
 }
 
 // Connect joins the desktop session. Only one copy of the app can do so.
@@ -111,6 +114,10 @@ func (b *Bus) handle(s *dbus.Signal) {
 		b.current = 0
 	}
 	f := b.actions[b.action]
+	if b.action == "folder" {
+		saved := b.saved
+		f = func() { b.showFile(saved) }
+	}
 	b.mu.Unlock()
 	if ours && clicked && f != nil {
 		f()
@@ -129,6 +136,29 @@ func (b *Bus) Plugged(paired bool) {
 // Refused tells the user that the tablet doesn't accept the pairing.
 func (b *Bus) Refused() {
 	b.notify("The tablet isn't paired", "Pair it with this computer to use it.", "pair", "Pair")
+}
+
+// Saved says that a document was saved, with a button that shows it in the
+// file manager.
+func (b *Bus) Saved(path string) {
+	b.mu.Lock()
+	b.saved = path
+	b.mu.Unlock()
+	b.notify("Saved from the tablet", filepath.Base(path), "folder", "Show in folder")
+}
+
+// showFile opens the file manager at a file, or at least its folder.
+func (b *Bus) showFile(path string) {
+	uri := (&url.URL{Scheme: "file", Path: path}).String()
+	err := b.conn.Object("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1").Call(
+		"org.freedesktop.FileManager1.ShowItems", 0, []string{uri}, "").Err
+	if err == nil {
+		return
+	}
+	dir := (&url.URL{Scheme: "file", Path: filepath.Dir(path)}).String()
+	if err := OpenBrowser(dir); err != nil {
+		slog.Error("opening the folder", "error", err)
+	}
 }
 
 // Tell shows a plain message.

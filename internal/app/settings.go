@@ -15,7 +15,9 @@ type Settings struct {
 	Notify      bool `json:"notify"`       // say so when the tablet is plugged in
 	// TabletMenu puts "Start casting" in the menu of each document on the tablet.
 	// It changes the documents' attributes, so it is off until the user turns it on.
-	TabletMenu bool `json:"tablet_menu"`
+	TabletMenu bool   `json:"tablet_menu"`
+	SendFolder string `json:"send_folder,omitempty"` // ID of the tablet folder files were last sent to
+	SaveFolder string `json:"save_folder,omitempty"` // folder on this computer where a document was last saved
 }
 
 // DefaultSettings apply until the user changes something.

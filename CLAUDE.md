@@ -108,7 +108,6 @@ folders don't work alongside the network link (they do), and that GPL-3 was unav
 
 ## Not checked yet
 
-- Copying into the tablet's `Import` folder while q-cast is connected.
 - Wi-Fi on anything but a home network, and with the tablet set to keep Wi-Fi on during sleep.
 - Wi-Fi with the installed package (0.1.2 was released without it, by the user's choice).
 - Pairing while the tablet is asleep, and unplugging it while it shows the PIN.

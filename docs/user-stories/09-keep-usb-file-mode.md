@@ -16,4 +16,5 @@ while the app runs, so that the app doesn't take anything away.
 
 - Checked in M0: the folders and the network link work at the same time. The folders only
   disappear for a moment while the tablet changes mode, about 2 seconds after plug-in.
-- Only reading the folders was checked. Copying into Import while connected still needs a test.
+- Copying into Import while q-cast was connected over USB worked (2026-12-15): the document showed up
+  in the tablet's top folder.

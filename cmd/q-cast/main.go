@@ -19,6 +19,7 @@ import (
 
 	"github.com/abbyssoul/q-cast/internal/app"
 	"github.com/abbyssoul/q-cast/internal/desktop"
+	"github.com/abbyssoul/q-cast/internal/files"
 	"github.com/abbyssoul/q-cast/internal/tablet"
 	"github.com/abbyssoul/q-cast/internal/tabletmenu"
 	"github.com/abbyssoul/q-cast/internal/usb"
@@ -144,8 +145,14 @@ func run() error {
 		Save:        func(s app.Settings) error { return app.SaveSettings(settingsPath, s) },
 		Menu:        menu,
 		Address:     address,
+		PickFiles:   bus.PickFiles,
+		SaveAs:      bus.SaveAs,
+		OpenFiles:   func() { open(pages.FilesURL()) },
+		Saved:       bus.Saved,
+		Tell:        bus.Tell,
+		Pending:     files.NewPending(filepath.Join(cache, "q-cast", "uploads.json")),
 	}, settings, app.DefaultTiming)
-	if pages, err = web.Listen(a.Caster, a); err != nil {
+	if pages, err = web.Listen(a.Caster, a, a); err != nil {
 		return err
 	}
 	bus.OnClick(a.StartCasting, a.Pair)

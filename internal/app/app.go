@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/abbyssoul/q-cast/internal/cast"
+	"github.com/abbyssoul/q-cast/internal/files"
 	"github.com/abbyssoul/q-cast/internal/tabletmenu"
 )
 
@@ -59,6 +60,8 @@ type View struct {
 	// Removing: the tablet's menu still has entries that are to be removed. That
 	// needs a connection.
 	Removing bool
+	CanFiles bool   // sending and browsing make sense
+	Transfer string // what is being copied, if anything
 }
 
 // Session is a connection to the tablet. A UserError from it means the connection
@@ -68,6 +71,7 @@ type Session interface {
 	Screenshot(context.Context) ([]byte, error)
 	Close()
 	tabletmenu.Tablet
+	files.Tablet
 }
 
 // Menu keeps "Start casting" in the menu of the documents on the tablet.
@@ -133,6 +137,15 @@ type Deps struct {
 	// where the tablet was last seen, or an invalid one.
 	Menu    Menu
 	Address func() netip.Addr
+
+	// Files. Any of these may be nil, except Tell and OpenFiles when the files
+	// menu is used.
+	PickFiles func(context.Context) ([]string, error)                     // nil when cancelled
+	SaveAs    func(ctx context.Context, name, dir string) (string, error) // "" when cancelled
+	OpenFiles func()                                                      // open the files page
+	Saved     func(path string)                                           // a document was saved
+	Tell      func(title, text string)
+	Pending   *files.Pending // uploads under way
 }
 
 // Timing can be shortened in tests.
@@ -146,6 +159,7 @@ type Timing struct {
 	Search     time.Duration // look for the tablet on Wi-Fi this often
 	Check      time.Duration // check that it is still there this often
 	Menu       time.Duration // try again this long after updating the menu failed
+	Page       time.Duration // keep a Wi-Fi connection this long after a files page asked
 }
 
 // DefaultTiming suits a real tablet: changing mode takes it about a second.
@@ -156,6 +170,8 @@ var DefaultTiming = Timing{
 	// Searching costs a sleeping tablet nothing. A check is one short connection.
 	Search: 10 * time.Second, Check: 30 * time.Second,
 	Menu: time.Minute,
+	// The files page asks every 2 s while open.
+	Page: 30 * time.Second,
 }
 
 // App holds the state. All fields below "owned by Run" are touched only by the
@@ -194,11 +210,19 @@ type App struct {
 	menuStop  context.CancelFunc // set while the tablet's menu is updated
 	menuOn    bool               // what that update is doing: adding or removing
 	menuAt    time.Time          // when to try updating it again after a failure
+	pageSeen  time.Time          // when a files page last asked for something
+	picking   bool               // the file picker is open
+	queue     []job              // transfers waiting
+	running   bool               // a transfer is under way
+	batch     batch
 
 	// Shared with the casting goroutine.
-	mu      sync.Mutex
-	session Session
-	missing string // why there is no session, for the casting page
+	mu         sync.Mutex
+	session    Session
+	missing    string // why there is no session, for the casting page
+	chosen     []Chosen
+	sendFolder string
+	transfer   Transfer
 }
 
 // New returns an App. Nothing happens until Run.
@@ -208,6 +232,7 @@ func New(d Deps, s Settings, t Timing) *App {
 	a.Caster = cast.New(a.picture)
 	a.page.changed = make(chan struct{})
 	a.page.now = PairStatus{Seq: 1, Step: PairIdle}
+	a.sendFolder = s.SendFolder
 	return a
 }
 
@@ -274,7 +299,9 @@ func (a *App) StopCasting() {
 	a.post(func() {
 		a.casting = false
 		a.Caster.Stop()
-		a.leaveWiFi()
+		if !a.wanted() {
+			a.leaveWiFi()
+		}
 	})
 }
 
@@ -334,8 +361,11 @@ func (a *App) Run(ctx context.Context) {
 		case f := <-a.do:
 			f()
 		}
+		a.checkLink()
 		a.lookWiFi()
 		a.tendMenu()
+		a.tendFiles()
+		a.release()
 		a.show()
 		timer.Reset(a.nextLook())
 	}
@@ -355,6 +385,14 @@ func (a *App) nextLook() time.Duration {
 	}
 	if !a.menuAt.IsZero() {
 		next = min(next, time.Until(a.menuAt))
+	}
+	if a.hasSession() {
+		next = min(next, time.Until(a.batteryAt.Add(a.timing.Battery)))
+	}
+	if !a.pageSeen.IsZero() {
+		if end := time.Until(a.pageSeen.Add(a.timing.Page)); end > 0 {
+			next = min(next, end)
+		}
 	}
 	return max(next, time.Millisecond)
 }
@@ -410,7 +448,12 @@ func (a *App) look(first bool) {
 	if !a.retryAt.IsZero() && !now.Before(a.retryAt) {
 		a.connect()
 	}
-	if a.hasSession() && now.Sub(a.batteryAt) >= a.timing.Battery {
+}
+
+// checkLink reads the battery from time to time, which also finds out whether
+// the tablet still answers. Over Wi-Fi nothing else would tell while not casting.
+func (a *App) checkLink() {
+	if a.hasSession() && time.Since(a.batteryAt) >= a.timing.Battery {
 		a.readBattery()
 	}
 }
@@ -474,8 +517,15 @@ func (a *App) looked(ok bool) {
 	case !ok:
 		a.failure = nil
 		a.setMissing(notFound)
-	case a.casting && a.failure == nil:
+	case a.wanted() && a.failure == nil:
 		a.connect()
+	}
+}
+
+// release ends a connection over Wi-Fi that has no use any more.
+func (a *App) release() {
+	if a.link == overWiFi && a.hasSession() && !a.wanted() {
+		a.leaveWiFi()
 	}
 }
 
@@ -540,9 +590,7 @@ func (a *App) tendMenu() {
 				slog.Warn("the tablet's menu wasn't updated", "error", err)
 				a.menuAt = time.Now().Add(a.timing.Menu)
 			}
-			if !a.casting && a.link == overWiFi && a.hasSession() {
-				a.leaveWiFi()
-			}
+			a.release()
 		})
 	}()
 }
@@ -604,6 +652,7 @@ func (a *App) connected(s Session, battery int) {
 	a.mu.Lock()
 	a.session = s
 	a.mu.Unlock()
+	a.tidy(s)
 }
 
 // fail records why there is no connection, and when to try again.
@@ -717,6 +766,15 @@ func (a *App) picture(ctx context.Context) ([]byte, error) {
 
 func (a *App) show() {
 	v := View{Casting: a.casting, Settings: a.settings, CanCast: a.plugged || a.nearby}
+	v.CanFiles = v.CanCast
+	a.mu.Lock()
+	if a.transfer.Busy {
+		v.Transfer = "Copying files..."
+		if a.batch.sending {
+			v.Transfer = "Sending files to the tablet..."
+		}
+	}
+	a.mu.Unlock()
 	v.Removing = a.deps.Menu != nil && a.deps.Menu.Pending(a.settings.TabletMenu)
 	var ue *UserError
 	switch {

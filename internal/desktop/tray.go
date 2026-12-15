@@ -17,6 +17,8 @@ type Actions interface {
 	ShowPage()
 	Retry()
 	Pair()
+	SendFiles()
+	BrowseFiles()
 	Change(func(*app.Settings))
 }
 
@@ -29,7 +31,7 @@ type Tray struct {
 }
 
 type items struct {
-	status, pair, cast, page, retry, auto, notify, menu, quit *systray.MenuItem
+	status, pair, cast, page, retry, send, browse, auto, notify, menu, quit *systray.MenuItem
 }
 
 // NewTray returns a tray that isn't visible yet.
@@ -57,7 +59,11 @@ func (t *Tray) draw() {
 	}
 	systray.SetIcon(t.icons[v.State])
 	systray.SetTooltip("q-cast: " + v.Status)
-	m.status.SetTitle(v.Status)
+	status := v.Status
+	if v.Transfer != "" {
+		status = v.Transfer
+	}
+	m.status.SetTitle(status)
 	visible(m.pair, v.CanPair)
 	if v.Casting {
 		m.cast.SetTitle("Stop casting")
@@ -67,6 +73,8 @@ func (t *Tray) draw() {
 	enable(m.cast, v.Casting || v.CanCast)
 	visible(m.page, v.Casting)
 	visible(m.retry, v.CanRetry)
+	enable(m.send, v.CanFiles)
+	enable(m.browse, v.CanFiles)
 	check(m.auto, v.Settings.AutoConnect)
 	check(m.notify, v.Settings.Notify)
 	check(m.menu, v.Settings.TabletMenu)
@@ -120,6 +128,9 @@ func (t *Tray) Run(a Actions, stop <-chan struct{}) {
 		m.page = systray.AddMenuItem("Show the casting page", "")
 		m.retry = systray.AddMenuItem("Try again", "")
 		systray.AddSeparator()
+		m.send = systray.AddMenuItem("Send files...", "Copy PDFs from this computer to the tablet")
+		m.browse = systray.AddMenuItem("Browse files", "See the tablet's documents and save them here")
+		systray.AddSeparator()
 		m.auto = systray.AddMenuItemCheckbox("Connect when plugged in", "", true)
 		m.notify = systray.AddMenuItemCheckbox("Show notifications", "", true)
 		m.menu = systray.AddMenuItemCheckbox(menuTitle, "", false)
@@ -163,6 +174,10 @@ func (t *Tray) handle(m *items, a Actions, stop <-chan struct{}) {
 			a.ShowPage()
 		case <-m.retry.ClickedCh:
 			a.Retry()
+		case <-m.send.ClickedCh:
+			a.SendFiles()
+		case <-m.browse.ClickedCh:
+			a.BrowseFiles()
 		case <-m.auto.ClickedCh:
 			a.Change(func(s *app.Settings) { s.AutoConnect = !s.AutoConnect })
 		case <-m.notify.ClickedCh:

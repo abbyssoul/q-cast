@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"io"
 	"net/netip"
 	"sync"
 	"testing"
@@ -12,8 +13,9 @@ import (
 	"github.com/abbyssoul/q-cast/internal/tabletmenu"
 )
 
-// noDocuments is a tablet without documents, for the fake sessions.
-type noDocuments struct{}
+// noDocuments is a tablet without documents for the casting menu, for the fake
+// sessions. Its files are in mem, if set.
+type noDocuments struct{ mem *memTablet }
 
 func (noDocuments) Documents(context.Context) ([]tablet.Document, error) { return nil, nil }
 func (noDocuments) Attribute(context.Context, string) (tablet.Attribute, error) {
@@ -21,6 +23,37 @@ func (noDocuments) Attribute(context.Context, string) (tablet.Attribute, error) 
 }
 func (noDocuments) SetAttribute(context.Context, string, tablet.Attribute) error { return nil }
 func (noDocuments) Viewing(context.Context) (string, error)                      { return "", nil }
+
+func (n noDocuments) Entries(ctx context.Context) ([]tablet.Entry, error) {
+	if n.mem == nil {
+		return nil, nil
+	}
+	return n.mem.Entries(ctx)
+}
+func (n noDocuments) Download(ctx context.Context, id string, w io.Writer) (int64, error) {
+	if n.mem == nil {
+		return 0, errors.New("no such document")
+	}
+	return n.mem.Download(ctx, id, w)
+}
+func (n noDocuments) CreateDocument(ctx context.Context, folder, name string) (string, error) {
+	if n.mem == nil {
+		return "", errors.New("can't")
+	}
+	return n.mem.CreateDocument(ctx, folder, name)
+}
+func (n noDocuments) Upload(ctx context.Context, id string, r io.ReaderAt, size int64, progress func(int64)) error {
+	if n.mem == nil {
+		return errors.New("can't")
+	}
+	return n.mem.Upload(ctx, id, r, size, progress)
+}
+func (n noDocuments) DiscardUpload(ctx context.Context, id string) error {
+	if n.mem == nil {
+		return nil
+	}
+	return n.mem.DiscardUpload(ctx, id)
+}
 
 // fakeMenu has entries on the tablet or not. Updating takes 3 seconds and needs
 // the session to work.

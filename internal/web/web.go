@@ -52,6 +52,7 @@ type Actions interface {
 type Server struct {
 	viewer   Viewer
 	actions  Actions
+	files    Files // may be nil
 	listener net.Listener
 	key      string
 
@@ -59,13 +60,13 @@ type Server struct {
 	codes map[string]time.Time // one-time codes and when they expire
 }
 
-// Listen opens a free port on this computer only.
-func Listen(v Viewer, a Actions) (*Server, error) {
+// Listen opens a free port on this computer only. f may be nil.
+func Listen(v Viewer, a Actions, f Files) (*Server, error) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}
-	return &Server{viewer: v, actions: a, listener: l, key: rand.Text(), codes: map[string]time.Time{}}, nil
+	return &Server{viewer: v, actions: a, files: f, listener: l, key: rand.Text(), codes: map[string]time.Time{}}, nil
 }
 
 // CastURL returns an address that opens the casting page once.
@@ -131,6 +132,12 @@ func (s *Server) handler() http.Handler {
 	asset("/key.js", "key.js", "text/javascript; charset=utf-8")
 	asset("/pair.css", "pair.css", "text/css; charset=utf-8")
 	asset("/pair.js", "pair.js", "text/javascript; charset=utf-8")
+	asset("/files", "files.html", "text/html; charset=utf-8")
+	asset("/files.css", "files.css", "text/css; charset=utf-8")
+	asset("/files.js", "files.js", "text/javascript; charset=utf-8")
+	if s.files != nil {
+		s.filesHandlers(mux)
+	}
 	mux.HandleFunc("POST /key", s.giveKey)
 	mux.HandleFunc("GET /frame", s.private(s.frame))
 	mux.HandleFunc("GET /pair/status", s.private(s.pairStatus))

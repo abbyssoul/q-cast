@@ -1,0 +1,26 @@
+html, body { margin: 0; background: #2b2b2b; color: #eee; font: 15px system-ui, sans-serif; }
+main { max-width: 52em; margin: 0 auto; padding: 16px 24px 48px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h1 { font-size: 22px; font-weight: 600; }
+h2 { font-size: 17px; font-weight: 600; margin: 0 0 10px; }
+section { margin: 0 0 18px; }
+#status, #send { background: #383838; border-radius: 8px; padding: 12px 16px; }
+#status p { margin: 0 0 6px; }
+progress { width: 100%; }
+table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+td { padding: 6px 8px; border-bottom: 1px solid #444; vertical-align: middle; }
+td.size, td.date { color: #aaa; white-space: nowrap; text-align: right; }
+td.act { text-align: right; white-space: nowrap; }
+td.problem { color: #f0b070; }
+tr.folder td.name { cursor: pointer; font-weight: 600; }
+tr.folder td.name:hover { text-decoration: underline; }
+td .path { display: block; color: #999; font-size: 13px; }
+.tools { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+#trail button { background: none; border: none; color: #9cf; padding: 2px 4px; cursor: pointer; }
+#trail span { color: #777; }
+input[type=search] { font: inherit; padding: 6px 10px; min-width: 16em; }
+select { font: inherit; padding: 4px 6px; max-width: 30em; }
+button { font: inherit; padding: 5px 14px; }
+.buttons { display: flex; gap: 8px; }
+#message:empty { display: none; }
+[hidden] { display: none !important; }

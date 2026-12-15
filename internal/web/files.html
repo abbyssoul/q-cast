@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Tablet files - q-cast</title>
+<link rel="stylesheet" href="files.css">
+<main>
+  <header>
+    <h1>Tablet files</h1>
+    <button id="pick">Send files...</button>
+  </header>
+
+  <section id="status" role="status" hidden>
+    <p id="status-text"></p>
+    <progress id="progress" max="1" value="0" hidden></progress>
+  </section>
+
+  <section id="send" hidden>
+    <h2>Send to the tablet</h2>
+    <label>Folder <select id="folder"></select></label>
+    <table>
+      <tbody id="chosen"></tbody>
+    </table>
+    <div class="buttons">
+      <button id="go">Send</button>
+      <button id="cancel">Cancel</button>
+    </div>
+  </section>
+
+  <section id="browse">
+    <div class="tools">
+      <nav id="trail" aria-label="Folder"></nav>
+      <input id="search" type="search" placeholder="Search by name" autocomplete="off">
+    </div>
+    <p id="message"></p>
+    <table>
+      <tbody id="entries"></tbody>
+    </table>
+  </section>
+</main>
+<script src="key.js"></script>
+<script src="files.js"></script>
+</html>

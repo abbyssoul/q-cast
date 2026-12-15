@@ -133,7 +133,7 @@ when idle, 23 MB while casting.
 
 Left for later:
 
-- Try copying into the Import folder while connected ([story 09](user-stories/09-keep-usb-file-mode.md)).
+- ~~Try copying into the Import folder while connected~~: works (2026-12-15, in M3).
 - The app can't tell whether files are being copied when it changes the USB mode. It does so right
   after plug-in, before a copy is likely. Starting the app during a copy would interrupt it.
 
@@ -249,9 +249,85 @@ Design rules:
 
 Stories [05](user-stories/05-upload-files.md), [06](user-stories/06-download-file.md)
 
-- [ ] Browse, search and download
-- [ ] Upload with folder choice and name conflicts. M0 has a working example of the desktop's file
+- [x] Browse, search and download
+- [x] Upload with folder choice and name conflicts. M0 has a working example of the desktop's file
       picker: `git show 6bcde2b:spikes/m0/desktop.go`
+
+Tried on 2026-12-15 over the home network, with throwaway programs and a folder of test files that was
+deleted afterwards (234 documents, 22 folders on the tablet):
+
+| Question | Result |
+|---|---|
+| Listing | `/documents2?entry_type=all` gives documents **and folders**, with names and paths, in one listing: 0.35 s. Walking the folders one by one took 1.3 s |
+| Names | None of the 234 had `/`, `\`, a leading dot, control characters or more than 200 bytes. All end in `.pdf`, notes too |
+| The tablet's search | Also matches title and author inside the PDF ("the": 22 against 16 by name). Filtering the list by name here is instant |
+| Download | 60 MB in 4.1 s (14.6 MB/s), 1.1 MB in 0.23 s. `Range` works (206) |
+| Listed size | Can be out of date: a page written on showed 682 bytes in the list and downloaded as 140 kB. Check a download against `Content-Length`, not the list |
+| Handwriting | In the downloaded PDF as standard ink annotations. Poppler (Evince's renderer) draws it |
+| Casting during a download | Screenshots kept their pace (14 in the 5.1 s of a 60 MB download) |
+| Upload | 20 MB in 1.3 s with 8 MB pieces (16 MB/s), 1.8 s with 1 MB pieces |
+| Name taken | `POST /documents` answers 400, error 40007, also when only upper and lower case differ. Nothing is replaced |
+| Not a PDF | A `.txt` name is refused (40006). A text file named `.pdf` is accepted and completes with 0 pages: q-cast must check the content |
+| Interrupted upload | The entry has size 0 and is **left out of every listing**, and of path lookups. It doesn't block its name. It can still be read and deleted by its ID |
+| Piece at a gap | Refused with 40011 |
+| Save dialog (portal) | `SaveFile` returns the chosen path and writes nothing itself |
+
+Not tested: speed over USB; whether the save dialog asks before replacing a file; whether entries of
+interrupted uploads go when their folder is deleted (two of them had no recorded ID; deleting the folder
+worked); copying into the `Import` folder while connected.
+
+Design (agreed 2026-12-15):
+
+- **Send files...** opens the desktop's file picker, then the local page **Send**: the chosen files, the
+  tablet's folders with the last one used preselected, and per file the problems found. Not a PDF
+  (checked by content): refused. Name taken in that folder (without regard to case, as the tablet
+  does): **Skip** or **Keep both**, which sends `name (2).pdf`. Progress shows on the page and in the
+  menu, and a notification gives the result.
+- **Browse files** opens the page **Files**: folders and documents from one listing, a search by name,
+  and **Save...** on each document, which opens the desktop's save dialog. A notification follows,
+  with **Open folder**.
+- A download goes to a hidden part file next to its target, created only if it doesn't exist, and is
+  moved into place when complete and checked against `Content-Length`. Names from the tablet are
+  reduced to a plain file name. Without the save dialog's say-so (later, sending from the tablet), an
+  existing file gets `name (2).pdf` instead.
+- Before an upload sends anything, the new document's ID is written to a file. If the upload fails,
+  q-cast deletes that entry, at once or at the next connection, and only if it is still empty. That is
+  the only delete q-cast makes.
+- Over Wi-Fi q-cast also connects while a files page is open or a transfer runs.
+- A download fails when no data arrives for 30 s, not after a fixed time.
+- The dialogs use the portal, behind an interface in `app`, so `files`, `app` and `web` don't depend on
+  `desktop`.
+
+Tried with the app (development build) on 2026-12-15 over the home network, while casting, with test files
+in a folder made for the test:
+
+- Browsing: 234 documents and 23 folders (the top one included) in about 1 s; searching by name found
+  the same 16 as the spike; moving between folders works.
+- Sending 3 PDFs (one of 20 MB) and 2 files that aren't PDFs: both refused on the page, the 3 sent in
+  about 2 s while casting, then a notification.
+- The same 3 again: all shown as taken. Keep both gave `a-test (2).pdf`, the other two were skipped.
+- Saving over an existing file: GNOME's save dialog asked first. No part file was left.
+- A note with handwriting, saved: the handwriting shows in Evince and in Firefox.
+
+Found on the tablet: with only a files page open, turning off the tablet's Wi-Fi went unnoticed for
+7 minutes. The battery was read, which checks the link, only over USB. Now every session is checked
+once a minute. A files page from an earlier start of q-cast now says so, instead of doing nothing.
+
+Over USB, with the tablet's Wi-Fi off:
+
+- Sending 300 MB took about 15 s (21 MB/s).
+- Unplugging during a download left no file and no part file.
+- Unplugging during an upload: the cut-off document never showed on the tablet, and q-cast's record of
+  unfinished uploads was empty again after plugging back in.
+- Copying a PDF into the tablet's `Import` folder from the file manager while q-cast was connected
+  worked: it showed up in the top folder.
+
+The page asked for news every 2 s, so a transfer seemed to start late. It now asks at once after a
+click, and every 0.4 s while something happens.
+
+With the installed package (0.2.0~rc.1, built as in [releasing](releasing.md), started from its app entry):
+sending and saving worked over USB and over Wi-Fi, and **Show in folder** showed the saved file
+(2026-12-15, tried by the user).
 
 ### Send from the tablet (after M3)
 

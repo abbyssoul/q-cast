@@ -77,6 +77,10 @@ type world struct {
 	offered   int    // notifications that offer pairing
 	pairPages int
 	modeReset bool // connecting makes the tablet vanish for a second, as the real one does
+	mem       *memTablet
+	told2     []string // titles of other messages
+	savedAt   []string // paths of saved documents announced
+	filePages int
 }
 
 var errUnpaired = &UserError{Text: "Not paired.", Unpaired: true}
@@ -115,7 +119,7 @@ func (w *world) connect(ctx context.Context) (Session, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.open++
-	return &fakeSession{w: w, end: make(chan struct{})}, nil
+	return &fakeSession{noDocuments: noDocuments{w.mem}, w: w, end: make(chan struct{})}, nil
 }
 
 // pair plays the tablet, which shows a PIN after a second.
@@ -153,7 +157,8 @@ func (w *world) get() world {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return world{connects: w.connects, told: w.told, removed: w.removed, pages: w.pages, view: w.view, saved: w.saved, open: w.open,
-		offered: w.offered, pairPages: w.pairPages, unpaired: w.unpaired}
+		offered: w.offered, pairPages: w.pairPages, unpaired: w.unpaired,
+		told2: append([]string(nil), w.told2...), savedAt: append([]string(nil), w.savedAt...), filePages: w.filePages}
 }
 
 func run(t *testing.T, s Settings, body func(*world, *App)) { runWith(t, s, nil, body) }
@@ -163,8 +168,13 @@ func runWith(t *testing.T, s Settings, wifi *fakeWiFi, body func(*world, *App)) 
 }
 
 func runMenu(t *testing.T, s Settings, wifi *fakeWiFi, menu *fakeMenu, body func(*world, *App)) {
+	runSetup(t, s, wifi, menu, nil, body)
+}
+
+// runSetup can change the app's connections before it runs.
+func runSetup(t *testing.T, s Settings, wifi *fakeWiFi, menu *fakeMenu, setup func(*world, *Deps), body func(*world, *App)) {
 	synctest.Test(t, func(t *testing.T) {
-		w := &world{events: make(chan struct{}, 1)}
+		w := &world{events: make(chan struct{}, 1), mem: newMem()}
 		count := func(n *int) func() { return func() { w.mu.Lock(); *n++; w.mu.Unlock() } }
 		var wireless Wireless
 		if wifi != nil {
@@ -191,6 +201,12 @@ func runMenu(t *testing.T, s Settings, wifi *fakeWiFi, menu *fakeMenu, body func
 		}, s, DefaultTiming)
 		if menu != nil {
 			a.deps.Menu, a.deps.Address = menu, func() netip.Addr { return netip.MustParseAddr("192.0.2.7") }
+		}
+		a.deps.Tell = func(title, _ string) { w.mu.Lock(); w.told2 = append(w.told2, title); w.mu.Unlock() }
+		a.deps.Saved = func(path string) { w.mu.Lock(); w.savedAt = append(w.savedAt, path); w.mu.Unlock() }
+		a.deps.OpenFiles = count(&w.filePages)
+		if setup != nil {
+			setup(w, &a.deps)
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan struct{})

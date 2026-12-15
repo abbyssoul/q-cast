@@ -31,7 +31,7 @@ func (a *actions) CastHere()                                       { a.calls = a
 func serve(t *testing.T) (*Server, *viewer, string) {
 	t.Helper()
 	v := &viewer{}
-	s, err := Listen(v, &actions{status: app.PairStatus{Seq: 3, Step: app.PairPIN}})
+	s, err := Listen(v, &actions{status: app.PairStatus{Seq: 3, Step: app.PairPIN}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

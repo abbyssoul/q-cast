@@ -59,6 +59,8 @@ func statusError(status int, body []byte) error {
 type Client struct {
 	pairing *Pairing
 	http    *http.Client
+	files   *http.Client    // the same without a time limit, for transfers
+	stall   time.Duration   // a download that receives nothing this long ends
 	life    context.Context // ends on Close
 	end     context.CancelFunc
 
@@ -96,16 +98,17 @@ func Check(ctx context.Context, addr string, p *Pairing) error {
 func Dial(ctx context.Context, addr string, p *Pairing) (*Client, error) {
 	dialer := dialer(p)
 	life, end := context.WithCancel(context.Background())
-	c := &Client{pairing: p, life: life, end: end, http: &http.Client{
-		Timeout: requestTimeout,
-		Transport: &http.Transport{
-			DialTLSContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-				return dialer.DialContext(ctx, network, addr)
-			},
-			DisableCompression: true,
+	transport := &http.Transport{
+		DialTLSContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return dialer.DialContext(ctx, network, addr)
 		},
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
+		DisableCompression: true,
+	}
+	noRedirect := func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	c := &Client{pairing: p, life: life, end: end, stall: stallTimeout,
+		http:  &http.Client{Timeout: requestTimeout, Transport: transport, CheckRedirect: noRedirect},
+		files: &http.Client{Transport: transport, CheckRedirect: noRedirect},
+	}
 	if err := c.login(ctx, 0); err != nil {
 		c.Close()
 		return nil, err
@@ -192,6 +195,76 @@ func (c *Client) call(ctx context.Context, method, path string, body any) ([]byt
 	cookie, _ = c.session()
 	b, _, err = c.send(ctx, method, path, body, cookie)
 	return b, err
+}
+
+// stream sends a request and returns the answer unread, for transfers. It logs in
+// again once if the session has ended. The caller closes the body, and ends ctx
+// to give up.
+func (c *Client) stream(ctx context.Context, method, path string, body []byte, kind string) (*http.Response, error) {
+	for retried := false; ; retried = true {
+		cookie, logins := c.session()
+		res, err := c.open(ctx, method, path, body, kind, cookie)
+		if err != nil {
+			return nil, err
+		}
+		if res.StatusCode >= 200 && res.StatusCode <= 299 {
+			return res, nil
+		}
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
+		res.Body.Close()
+		if res.StatusCode != http.StatusUnauthorized || retried {
+			return nil, statusError(res.StatusCode, b)
+		}
+		if err := c.login(ctx, logins); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// open sends a request without a time limit. It ends with ctx or Close.
+func (c *Client) open(ctx context.Context, method, path string, body []byte, kind, cookie string) (*http.Response, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(c.life, cancel)
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "https://digitalpaper.local:8443"+path, reader)
+	if err != nil {
+		stop()
+		cancel()
+		return nil, err
+	}
+	if kind != "" {
+		req.Header.Set("Content-Type", kind)
+	}
+	if cookie != "" {
+		req.Header.Set("Cookie", cookie)
+	}
+	res, err := c.files.Do(req)
+	if err != nil {
+		stop()
+		cancel()
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err // the URL can hold the client ID
+		}
+		return nil, err
+	}
+	res.Body = &closer{ReadCloser: res.Body, done: func() { stop(); cancel() }}
+	return res, nil
+}
+
+// closer ends the request's context once the body is closed.
+type closer struct {
+	io.ReadCloser
+	done func()
+}
+
+func (c *closer) Close() error {
+	err := c.ReadCloser.Close()
+	c.done()
+	return err
 }
 
 func (c *Client) send(ctx context.Context, method, path string, body any, cookie string) ([]byte, http.Header, error) {
