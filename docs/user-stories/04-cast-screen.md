@@ -11,7 +11,7 @@ As a user, I want to start and stop casting from the top bar, so that I can draw
 - [x] The icon shows that casting is on. **Stop casting** ends it, and the page says it has ended.
 - [x] The picture can be rotated, shown full screen and saved as an image.
 - [x] If the cable is unplugged, the page says so, and casting resumes when it is back.
-- [ ] Other users of the computer, other computers and other websites can't see the picture.
+- [x] Other users of the computer, other computers and other websites can't see the picture.
 
 ## Notes
 
@@ -20,3 +20,4 @@ As a user, I want to start and stop casting from the top bar, so that I can draw
   needs about 6.6 s before it can send a picture.
 - A sleeping tablet sends a black picture. The page then says that it is asleep.
 - Closing the page also stops the screenshots, to save the tablet's battery.
+- Local access isolation (`127.0.0.1` listener, one-time fragment code traded for a per-run key sent in a header, `Host` check, and CSP) is covered by automated tests in `internal/web`.

@@ -31,7 +31,7 @@ casting, sending files, fetching files and backing up.
 - **Smooth video.** The tablet needs about 0.3 s per screenshot. That is good enough.
 - **Editing or viewing PDFs.** Other apps do that.
 - **Modifying the tablet's software**, or installing firmware. The tablet updates itself over Wi-Fi.
-- **Windows and macOS.** The maker's app covers them.
+- **Windows.** The maker's app covers it. (macOS is deferred until after 1.0; see [story 18](user-stories/18-use-on-macos.md).)
 
 ## Success for 1.0
 
@@ -49,7 +49,8 @@ casting, sending files, fetching files and backing up.
 |---|---|
 | Written in Go | One compiled binary: no system Python, few dependencies, simple packaging |
 | Top-bar app, not a GNOME Shell extension | Extensions often break with GNOME updates |
-| Named q-cast (working name) | Not tied to one brand, so other e-readers can be added |
+| Named q-cast | Not tied to one brand, so other e-readers can be added |
+| Licensed under GPL-3.0-or-later | Matches `sarraga/quaderno`, where Gen 2 USB protocol details were learned |
 | Published as source on GitHub, and as a deb through a PPA | Snap is considered afterwards; see the [plan](implementation-plan.md#distribution) |
 
 The work is described in the [user stories](user-stories/README.md) and the

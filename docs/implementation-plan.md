@@ -57,6 +57,11 @@ the two system files it needs.
 `usb`, `wifi`, `tablet`, `cast` and `files` must not depend on `desktop`. That keeps
 [headless casting](user-stories/13-headless-casting.md) possible.
 
+Keep OS-specific code (`sysfs`, netlink/udev, `termios`, Avahi, D-Bus, `xdg-open`, portals) inside
+`usb`, `wifi` and `desktop`, behind OS-neutral interfaces. Keeping `tablet`, `cast`, `files`, `app`,
+`web` and `cmd/q-cast` free of Linux-only types lets [macOS support](user-stories/18-use-on-macos.md)
+drop in as `*_darwin.go` files after 1.0.
+
 ### Choices
 
 - **Top-bar icon:** `fyne.io/systray`. Needs no C dependencies. Checked in M0.
@@ -236,7 +241,7 @@ Story [07](user-stories/07-back-up-tablet.md)
 
 Story [10](user-stories/10-run-in-background.md)
 
-- [ ] Start at login, sleep and wake, single copy
+- [ ] Start at login, sleep and wake (single-copy lock and missing-tray warning are already implemented; verify in M5)
 - [ ] Check the targets in the [goals](goals.md#success-for-10)
 - [ ] User documentation
 
@@ -245,7 +250,45 @@ Story [10](user-stories/10-run-in-background.md)
 [Two-way sync](user-stories/11-two-way-sync.md),
 [headless casting](user-stories/13-headless-casting.md),
 [other tablets](user-stories/14-other-tablets.md),
-[calendar on the tablet](user-stories/17-calendar-on-tablet.md), snap.
+[calendar on the tablet](user-stories/17-calendar-on-tablet.md),
+[macOS](user-stories/18-use-on-macos.md), snap.
+
+#### macOS: what we know
+
+Checked from source on 2026-12-15 (`sarraga/quaderno` at `a1dcc9f` and `fyne.io/systray` v1.12.2):
+
+- The core packages (`tablet`, `cast`, `app`, `web`, and planned `files` and tablet doorbell actions)
+  are pure Go with no Linux dependencies. `os.UserConfigDir()` and `os.UserCacheDir()` map to
+  `~/Library/Application Support` and `~/Library/Caches`. (`sarraga/quaderno` still stores its CLI
+  pairing in `~/.config/quaderno` on macOS, so `tablet.UserStore` will need a fallback path there.)
+- **USB (`internal/usb`):** According to `sarraga/quaderno/usb.py`, macOS exposes the tablet natively
+  as `/dev/cu.usbmodem*` (CDC-ACM) and `en*` (CDC-ECM with IPv6 link-local) with no udev rule or
+  network profile needed. Device lookup uses the I/O Registry (`IOKit` or `ioreg -a -r -c
+  IOUSBHostDevice -l`), serial mode-switching uses Darwin termios (`TIOCGETA`/`TIOCSETA`/`TIOCDRAIN`),
+  and plug/unplug events can use `IOServiceAddMatchingNotification`.
+- **Wi-Fi (`internal/wifi`):** According to `sarraga/quaderno/bonjour.py`, macOS Bonjour
+  (`mDNSResponder` via `dns_sd.h` in `libSystem.B.dylib`) caches unsolicited announcements and resolves
+  idle tablets reliably. Modern macOS (Sequoia 15+) requires `NSLocalNetworkUsageDescription` and
+  `NSBonjourServices` in `Info.plist`.
+- **Desktop (`internal/desktop`):** `fyne.io/systray` already supports macOS (`NSStatusBar`), **but
+  requires CGo (`-framework Cocoa`) on Darwin** (Linux stays `CGO_ENABLED=0`). Menu bar icons should
+  use `SetTemplateIcon` for light/dark adaptation. Browser opening uses `open`, single-instance can use
+  `flock` (or `.app` LaunchServices), and interactive notifications with action buttons require
+  `UNUserNotificationCenter` inside a `.app` bundle.
+- **Design points to keep in mind during M3–M5 and Story 17:**
+  - M3 file/folder picker: expose an OS-neutral picker interface in `desktop` (`xdg-desktop-portal` on
+    Linux; `NSOpenPanel` on macOS later).
+  - M5 start at login & sleep/wake: keep behind `desktop` hooks (autostart/`logind` on Linux;
+    `SMAppService` or LaunchAgent + `NSWorkspace` notifications on macOS later).
+  - Story 17 calendar: keep calendar fetching behind an interface (Evolution Data Server on Linux;
+    EventKit on macOS later).
+
+Not tested (requires a real Mac and tablet):
+
+- USB mode switching, CDC-ECM link stability and plug/unplug notifications on macOS.
+- Bonjour discovery, wakeups and Local Network permission prompts on macOS.
+- Interactive `UNUserNotificationCenter` notification clicks from an ad-hoc signed `.app` bundle.
+- Building and packaging `q-cast.app` on GitHub Actions macOS runners.
 
 #### Calendar: what we know
 
@@ -326,6 +369,16 @@ the same version, or the release stops.
 - It doesn't update itself. That is what the PPA is for.
 - arm64 is built and tested automatically, but hasn't been tried with a tablet.
 
+### Homebrew Cask on macOS (after 1.0)
+
+Personal-use distribution route for [macOS](user-stories/18-use-on-macos.md):
+
+- Built on GitHub Actions macOS runners (CGo is required for Cocoa/IOKit/UserNotifications, so macOS
+  binaries aren't cross-compiled from Linux).
+- Packaged as an ad-hoc signed `q-cast.app` bundle (`LSUIElement=true`, Local Network / Bonjour keys
+  in `Info.plist`), installed via a Homebrew Cask with `--no-quarantine` to avoid Apple Developer ID
+  signing and notarization costs.
+
 ### Snap (after 1.0)
 
 A poor fit for now:
@@ -345,11 +398,3 @@ A poor fit for now:
 | Desktop without top-bar icons, such as GNOME outside Ubuntu | Say which extension is needed; the app also opens from the app list |
 | Notes lost through a bug | Nothing in 1.0 replaces or deletes documents on the tablet |
 | Only one tablet to test with | Claim support only for tested models |
-
-## Open decisions
-
-1. **Licence.** Needed before porting code in M1. Porting from `sarraga/quaderno` requires
-   GPL-3. `dpt-rp1-py` is MIT, so working from that alone leaves the choice open, but it lacks
-   some Gen 2 USB details. Suggested: GPL-3.
-2. **Name.** Working name: **q-cast**. It isn't tied to one tablet brand, and on 2026-12-14 no snap
-   or Ubuntu source package used it. Final once 0.1 is published.

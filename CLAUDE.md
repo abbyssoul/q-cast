@@ -6,7 +6,7 @@ A top-bar Linux app, in Go, for Fujitsu Quaderno tablets. The point is **conveni
 Read before planning work:
 
 - [docs/goals.md](docs/goals.md): goals, non-goals, decisions already made
-- [docs/implementation-plan.md](docs/implementation-plan.md): tablet facts, design, milestones, open decisions
+- [docs/implementation-plan.md](docs/implementation-plan.md): tablet facts, design, milestones, risks
 - [docs/user-stories/](docs/user-stories/README.md): acceptance criteria, one file per story
 
 Go, GPL-3.0-or-later, deb through a PPA first: these are settled.
@@ -27,6 +27,7 @@ That isn't a fault in the code.
 ## Rules for the code
 
 - `usb`, `wifi`, `tablet`, `cast`, `web` and `app` must not import `desktop`. Headless casting depends on it.
+- Keep Linux-specific code (`sysfs`, netlink/udev, `termios`, Avahi, D-Bus, `xdg-open`, portals) inside `usb`, `wifi` and `desktop` behind OS-neutral interfaces, so post-1.0 macOS support only adds `*_darwin.go` files.
 - The tablet accepts **one login at a time**. Everything goes through the one `tablet.Client`.
 - In `app.App`, fields marked "owned by Run" are touched only through `post`.
 - Errors the user can fix are `app.UserError`, with the next step in the text. Others are retried.

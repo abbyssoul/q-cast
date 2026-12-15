@@ -29,3 +29,4 @@ What the app should do, from the user's side. See the [goals](../goals.md) for w
 | [13. Cast from a computer without a desktop](13-headless-casting.md) | After 1.0 | Requested |
 | [14. Use similar tablets](14-other-tablets.md) | After 1.0 | Requested |
 | [17. See my calendar on the tablet](17-calendar-on-tablet.md) | After 1.0 | Requested |
+| [18. Use it on macOS](18-use-on-macos.md) | After 1.0 | Requested |
