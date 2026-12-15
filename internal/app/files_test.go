@@ -194,14 +194,16 @@ func TestSendFiles(t *testing.T) {
 		}
 		// b.pdf is taken (as B.pdf): skip it. c.pdf: keep both, though not taken.
 		a.Send("papers", []bool{false, false, true, false})
-		time.Sleep(time.Second)
+		// Halfway through the first upload, which takes a second. At exactly one
+		// second it may have ended or not, depending on scheduling.
+		time.Sleep(500 * time.Millisecond)
 		if s := a.Status(); !s.Busy || !strings.HasPrefix(s.Text, "Sending 1 of 3") {
 			t.Errorf("status while sending: %+v", s)
 		}
 		if v := w.get().view; v.Transfer == "" {
 			t.Error("the menu doesn't say that files are being sent")
 		}
-		time.Sleep(10 * time.Second)
+		time.Sleep(10500 * time.Millisecond)
 		if got := w.mem.names("papers"); !slices.Equal(got, []string{"B.pdf", "a.pdf", "c.pdf"}) {
 			t.Errorf("on the tablet: %q", got)
 		}

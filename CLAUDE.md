@@ -34,6 +34,8 @@ That isn't a fault in the code.
 - Never log or show serial numbers, client IDs, keys or document names.
 - Nothing may replace or delete documents on the tablet without the user asking.
 - Time-dependent tests use `testing/synctest`. Don't use the outer `t.Context()` inside its bubble.
+  Don't check at the exact moment a fake delay ends: which goroutine goes first isn't fixed, and CI
+  found such a test failing (0.2.0-rc.1). Check halfway instead.
 
 ## Working with the real tablet
 
