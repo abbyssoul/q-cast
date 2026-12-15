@@ -1,3 +1,11 @@
+q-cast (0.1.2) UNRELEASED; urgency=medium
+
+  * Casting over Wi-Fi: once paired over USB, the tablet is found on the same
+    network and can cast without the cable. Recommends avahi-daemon.
+  * The menu says whether the tablet is used over USB or Wi-Fi.
+
+ -- Ivan Ryabov <abbyssoul@gmail.com>  Tue, 15 Dec 2026 10:52:20 +1100
+
 q-cast (0.1.1) UNRELEASED; urgency=medium
 
   * Clicking the notification works when q-cast is installed from its package.
